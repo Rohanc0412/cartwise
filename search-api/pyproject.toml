@@ -5,6 +5,7 @@ description = "Search, recommendations and review Q&A API"
 requires-python = "==3.12.*"
 dependencies = [
     "fastapi>=0.168.4",
+    "pydantic-settings>=2.16.4",
     "uvicorn>=0.58.0",
 ]
 
