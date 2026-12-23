@@ -9,7 +9,8 @@ endif
 NPM := npm --prefix storefront
 
 .DEFAULT_GOAL := help
-.PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql
+.PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql \
+	infra-up infra-down infra-reset infra-logs
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -49,6 +50,21 @@ test-pipelines: ## Run the pipelines tests; ARGS goes to pytest
 dev: ## Run both APIs and the storefront with live reload; Ctrl+C stops all
 	uv run python scripts/dev.py
 
-# Make exports Q to the recipe, so quotes and dollar signs in the SQL need no escaping.
+infra-up: ## Start the backing services and wait until they are healthy
+	docker compose up -d --wait
+
+infra-down: ## Stop the backing services; their data stays
+	docker compose down
+
+infra-reset: ## Delete all data of the backing services and start them empty
+	docker compose down --volumes
+	$(MAKE) infra-up
+
+infra-logs: ## Follow the logs of the backing services; Ctrl+C stops
+	docker compose logs --follow --tail 100
+
+# The recipe gets Q as an environment variable holding the exact text, because of $(value).
+# So quotes and dollar signs in the SQL need no escaping.
+sql: export override Q := $(value Q)
 sql: ## Run a query in the postgres container, for example: make sql Q="select 1"
 	docker compose exec postgres psql -U cartwise -d cartwise -c "$$Q"

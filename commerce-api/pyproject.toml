@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "Catalog, cart, inventory and orders API"
 requires-python = "==3.12.*"
 dependencies = [
+    "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
+    "pydantic-settings>=2.16.4",
+    "redis>=8.2.1",
     "uvicorn>=0.58.0",
 ]
 
