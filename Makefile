@@ -6,11 +6,12 @@ else
 SHELL := /bin/bash
 endif
 
-NPM := npm --prefix storefront
+# The cd changes a lowercase drive letter (c:\) to C:\ on Windows; Vitest finds no tests without it.
+NPM := cd "$$PWD" && npm --prefix storefront
 
 .DEFAULT_GOAL := help
 .PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql \
-	infra-up infra-down infra-reset infra-logs
+	infra-up infra-down infra-reset infra-logs ingest-download ingest-profile
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -68,3 +69,9 @@ infra-logs: ## Follow the logs of the backing services; Ctrl+C stops
 sql: export override Q := $(value Q)
 sql: ## Run a query in the postgres container, for example: make sql Q="select 1"
 	docker compose exec postgres psql -U cartwise -d cartwise -c "$$Q"
+
+ingest-download: ## Download the raw data of one category, for example: CATEGORY=Video_Games
+	uv run python -m cartwise_pipelines.ingest.download $(CATEGORY)
+
+ingest-profile: ## Print a profile of the downloaded data; CATEGORY defaults to .env
+	uv run python -m cartwise_pipelines.ingest.profile $(CATEGORY)
