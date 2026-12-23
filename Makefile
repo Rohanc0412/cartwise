@@ -6,7 +6,8 @@ else
 SHELL := /bin/bash
 endif
 
-NPM := npm --prefix storefront
+# The cd changes a lowercase drive letter (c:\) to C:\ on Windows; Vitest finds no tests without it.
+NPM := cd "$$PWD" && npm --prefix storefront
 
 .DEFAULT_GOAL := help
 .PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql \
