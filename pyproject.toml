@@ -8,6 +8,7 @@ dependencies = ["commerce-api", "search-api", "pipelines"]
 
 [dependency-groups]
 dev = [
+    "asyncpg-stubs>=0.32.0",
     "httpx2>=2.18.1",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
@@ -40,6 +41,7 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "C4", "PT", "RUF", "ARG", "
 
 [tool.mypy]
 strict = true
+plugins = ["pydantic.mypy"]  # Knows that BaseSettings reads its fields from the environment.
 python_version = "3.12"
 
 [tool.pytest.ini_options]
