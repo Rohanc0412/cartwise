@@ -1,0 +1,1137 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "commerce-api",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/products": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "List Products",
+        "description": "List products, page by page.",
+        "operationId": "list_products_products_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Most items on a page",
+              "default": 24,
+              "title": "Limit"
+            },
+            "description": "Most items on a page"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The next_cursor of the page before; use it with the same sort",
+              "title": "Cursor"
+            },
+            "description": "The next_cursor of the page before; use it with the same sort"
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RowId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only products of this category and the categories below it",
+              "title": "Category Id"
+            },
+            "description": "Only products of this category and the categories below it"
+          },
+          {
+            "name": "brand_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RowId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only products of this brand",
+              "title": "Brand Id"
+            },
+            "description": "Only products of this brand"
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PriceLimit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Lowest price",
+              "examples": [
+                "10.00"
+              ],
+              "title": "Min Price"
+            },
+            "description": "Lowest price"
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PriceLimit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Highest price",
+              "examples": [
+                "49.99"
+              ],
+              "title": "Max Price"
+            },
+            "description": "Highest price"
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 5.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Lowest average rating",
+              "examples": [
+                "4"
+              ],
+              "title": "Min Rating"
+            },
+            "description": "Lowest average rating"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProductSort",
+              "description": "popularity: most ratings first; rating: best average first, then most ratings",
+              "default": "popularity"
+            },
+            "description": "popularity: most ratings first; rating: best average first, then most ratings"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "limit: Input should be less than or equal to 100"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Get Product",
+        "description": "Return everything about one product.",
+        "operationId": "get_product_products__product_id__get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[^\\x00]+$",
+              "examples": [
+                "B01AGPTD1U"
+              ],
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "product_not_found",
+                    "message": "No product has the id 'B000000000'"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "limit: Input should be less than or equal to 100"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/products/{product_id}/reviews": {
+      "get": {
+        "tags": [
+          "reviews"
+        ],
+        "summary": "List Reviews",
+        "description": "List the reviews of a product, page by page.",
+        "operationId": "list_reviews_products__product_id__reviews_get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[^\\x00]+$",
+              "examples": [
+                "B01AGPTD1U"
+              ],
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Most items on a page",
+              "default": 24,
+              "title": "Limit"
+            },
+            "description": "Most items on a page"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The next_cursor of the page before; use it with the same sort",
+              "title": "Cursor"
+            },
+            "description": "The next_cursor of the page before; use it with the same sort"
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only reviews with this many stars",
+              "title": "Rating"
+            },
+            "description": "Only reviews with this many stars"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewSort",
+              "description": "Reviews that are equal in the sort come newest first",
+              "default": "newest"
+            },
+            "description": "Reviews that are equal in the sort come newest first"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "product_not_found",
+                    "message": "No product has the id 'B000000000'"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "limit: Input should be less than or equal to 100"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/categories": {
+      "get": {
+        "tags": [
+          "categories"
+        ],
+        "summary": "Get Categories",
+        "description": "Return the category tree, or a part of it, with the number of products.",
+        "operationId": "get_categories_categories_get",
+        "parameters": [
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of levels; 0 returns all levels",
+              "default": 2,
+              "title": "Depth"
+            },
+            "description": "Number of levels; 0 returns all levels"
+          },
+          {
+            "name": "parent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RowId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Return the categories below this one instead of the top categories",
+              "title": "Parent Id"
+            },
+            "description": "Return the categories below this one instead of the top categories"
+          },
+          {
+            "name": "if-none-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "If-None-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryTree"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "category_not_found",
+                    "message": "No category has the id 999"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "limit: Input should be less than or equal to 100"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The tree still has the ETag of If-None-Match"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "description": "Tell that the service runs; does not use the database.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Ready",
+        "description": "Tell that the service can answer requests, because Postgres answers.",
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "database_unavailable",
+                    "message": "Postgres does not answer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Brand": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "examples": [
+              69
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "3M"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "Brand"
+      },
+      "CategoryNode": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "examples": [
+              1
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "Industrial & Scientific"
+            ]
+          },
+          "product_count": {
+            "type": "integer",
+            "title": "Product Count",
+            "description": "Products of this category and all categories below it",
+            "examples": [
+              100563
+            ]
+          },
+          "has_children": {
+            "type": "boolean",
+            "title": "Has Children",
+            "description": "Also true when depth leaves the children out"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryNode"
+            },
+            "type": "array",
+            "title": "Children",
+            "description": "Sorted by name; empty at the last level that depth allows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "product_count",
+          "has_children",
+          "children"
+        ],
+        "title": "CategoryNode",
+        "description": "A category with the categories below it."
+      },
+      "CategoryRef": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "examples": [
+              1
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "Industrial & Scientific"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CategoryRef"
+      },
+      "CategoryTree": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryNode"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "The top categories, or those directly below parent_id; sorted by name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CategoryTree"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable name of the error, for programs"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Explanation for people; the text may change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "description": "Body of every answer with a status of 400 or higher."
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status",
+            "default": "ok"
+          },
+          "service": {
+            "type": "string",
+            "title": "Service",
+            "default": "commerce-api"
+          }
+        },
+        "type": "object",
+        "title": "Health",
+        "description": "Answer of the health checks."
+      },
+      "PriceLimit": {
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0.0
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "ProductDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "examples": [
+              "B01AGPTD1U"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Nitrile Gloves, Box of 100"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "title": "Price",
+            "description": "In US dollars, as text to stay exact",
+            "examples": [
+              "19.99"
+            ]
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Brand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "examples": [
+              "Powder-free gloves for the lab."
+            ]
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Features",
+            "examples": [
+              [
+                "Latex free",
+                "Textured grip"
+              ]
+            ]
+          },
+          "category_path": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryRef"
+            },
+            "type": "array",
+            "title": "Category Path",
+            "description": "From the top category to the category of the product; empty without one"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Images",
+            "examples": [
+              [
+                "https://example.com/gloves.jpg"
+              ]
+            ]
+          },
+          "rating_summary": {
+            "$ref": "#/components/schemas/RatingSummary"
+          },
+          "stock_status": {
+            "$ref": "#/components/schemas/StockStatus",
+            "description": "low_stock: fewer than 5 are available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "price",
+          "brand",
+          "description",
+          "features",
+          "category_path",
+          "images",
+          "rating_summary",
+          "stock_status"
+        ],
+        "title": "ProductDetail",
+        "description": "Everything the product page shows."
+      },
+      "ProductPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProductSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Pass it as cursor to get the next page; null on the last page",
+            "examples": [
+              "WyJwb3B1bGFyaXR5IiwzMjEsIkIwMUFHUFREMVUiXQ"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ProductPage",
+        "description": "One page of products."
+      },
+      "ProductSort": {
+        "type": "string",
+        "enum": [
+          "popularity",
+          "price_asc",
+          "price_desc",
+          "rating"
+        ]
+      },
+      "ProductSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "examples": [
+              "B01AGPTD1U"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Nitrile Gloves, Box of 100"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "title": "Price",
+            "description": "In US dollars, as text to stay exact",
+            "examples": [
+              "19.99"
+            ]
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Brand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url",
+            "description": "The first image",
+            "examples": [
+              "https://example.com/gloves.jpg"
+            ]
+          },
+          "average_rating": {
+            "type": "number",
+            "title": "Average Rating",
+            "examples": [
+              4.7
+            ]
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count",
+            "examples": [
+              321
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "price",
+          "brand",
+          "image_url",
+          "average_rating",
+          "rating_count"
+        ],
+        "title": "ProductSummary",
+        "description": "A product in a list."
+      },
+      "RatingSummary": {
+        "properties": {
+          "average": {
+            "type": "number",
+            "title": "Average",
+            "description": "Average of all ratings",
+            "examples": [
+              4.7
+            ]
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count",
+            "description": "All ratings",
+            "examples": [
+              321
+            ]
+          },
+          "review_count": {
+            "type": "integer",
+            "title": "Review Count",
+            "description": "Reviews in this store",
+            "examples": [
+              20
+            ]
+          },
+          "stars": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Star"
+            },
+            "type": "object",
+            "title": "Stars",
+            "description": "Reviews per number of stars; their sum is review_count",
+            "examples": [
+              {
+                "1": 1,
+                "2": 0,
+                "3": 1,
+                "4": 3,
+                "5": 15
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "average",
+          "rating_count",
+          "review_count",
+          "stars"
+        ],
+        "title": "RatingSummary",
+        "description": "Ratings of a product.\n\nShoppers can rate without a review, so rating_count is usually higher than review_count."
+      },
+      "Review": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "examples": [
+              1024
+            ]
+          },
+          "rating": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rating",
+            "examples": [
+              5
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Good grip"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "examples": [
+              "They fit well and do not tear."
+            ]
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          },
+          "helpful_votes": {
+            "type": "integer",
+            "title": "Helpful Votes",
+            "examples": [
+              7
+            ]
+          },
+          "verified_purchase": {
+            "type": "boolean",
+            "title": "Verified Purchase"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "rating",
+          "title",
+          "text",
+          "timestamp",
+          "helpful_votes",
+          "verified_purchase"
+        ],
+        "title": "Review"
+      },
+      "ReviewPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Review"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Pass it as cursor to get the next page; null on the last page",
+            "examples": [
+              "WyJwb3B1bGFyaXR5IiwzMjEsIkIwMUFHUFREMVUiXQ"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ReviewPage",
+        "description": "One page of reviews."
+      },
+      "ReviewSort": {
+        "type": "string",
+        "enum": [
+          "newest",
+          "most_helpful",
+          "highest",
+          "lowest"
+        ]
+      },
+      "RowId": {
+        "type": "integer",
+        "exclusiveMaximum": 2147483648.0,
+        "minimum": 1.0
+      },
+      "Star": {
+        "type": "string",
+        "enum": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ]
+      },
+      "StockStatus": {
+        "type": "string",
+        "enum": [
+          "in_stock",
+          "low_stock",
+          "sold_out"
+        ]
+      }
+    }
+  }
+}

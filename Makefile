@@ -12,7 +12,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 .DEFAULT_GOAL := help
 .PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql migrate \
 	infra-up infra-down infra-reset infra-logs ingest-download ingest-profile ingest-load \
-	ingest-sample ingest-build-sample
+	ingest-sample ingest-build-sample gen-client check-client
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -21,7 +21,7 @@ setup: ## Install the locked Python and npm dependencies
 	uv sync
 	$(NPM) ci
 
-check: lint typecheck test ## Run lint, type checks and tests for everything
+check: lint check-client typecheck test ## Run lint, type checks and tests for everything
 
 lint: ## Check style and formatting of Python and TypeScript
 	uv run ruff check
@@ -51,6 +51,25 @@ test-pipelines: ## Run the pipelines tests; ARGS goes to pytest
 
 dev: ## Run both APIs and the storefront with live reload; Ctrl+C stops all
 	uv run python scripts/dev.py
+
+API_SERVICES := commerce-api search-api
+CLIENT_DIR := storefront/src/lib/api
+# Ignored by git; every check-client overwrites it.
+CLIENT_CHECK_DIR := storefront/node_modules/.cache/api-client
+
+gen-client: ## Write the API types of the storefront; run it after changing an API
+	uv run python scripts/export_openapi.py $(CLIENT_DIR)/openapi
+	for service in $(API_SERVICES); do \
+		$(NPM) exec -- openapi-typescript $(CLIENT_DIR)/openapi/$$service.json \
+			--output $(CLIENT_DIR)/$$service.ts || exit 1; \
+	done
+
+check-client: ## Fail if the API types of the storefront differ from what gen-client writes
+	@$(MAKE) --no-print-directory gen-client CLIENT_DIR=$(CLIENT_CHECK_DIR)
+	@for file in $(foreach s,$(API_SERVICES),openapi/$(s).json $(s).ts); do \
+		diff -u $(CLIENT_DIR)/$$file $(CLIENT_CHECK_DIR)/$$file || \
+			{ echo "The API types are out of date: run make gen-client"; exit 1; }; \
+	done
 
 infra-up: ## Start the backing services and wait until they are healthy
 	docker compose up -d --wait
