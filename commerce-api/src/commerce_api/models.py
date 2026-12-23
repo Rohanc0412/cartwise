@@ -14,6 +14,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -59,7 +60,24 @@ class Product(Base):
     """A product; the id is the parent_asin of the source, which covers all variants."""
 
     __tablename__ = "products"
-    __table_args__ = (CheckConstraint("price >= 0", name="price_not_negative"),)
+    # The indexes follow the ORDER BY of each sort in catalog/queries.py.
+    __table_args__ = (
+        CheckConstraint("price >= 0", name="price_not_negative"),
+        Index("ix_products_popularity", text("rating_count DESC"), text("id DESC")),
+        Index("ix_products_price", "price", "id"),  # Read backward for the highest price first.
+        Index(
+            "ix_products_rating",
+            text("average_rating DESC"),
+            text("rating_count DESC"),
+            text("id DESC"),
+        ),
+        Index(
+            "ix_products_category_popularity",
+            "category_id",
+            text("rating_count DESC"),
+            text("id DESC"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(primary_key=True)
     title: Mapped[str]

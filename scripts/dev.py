@@ -167,8 +167,9 @@ def close_services_with_this_process() -> None:
 def api(name: str, app_factory: str, port: int, source: Path) -> Service:
     """Describe a FastAPI service that reloads when its own source changes."""
     command = [sys.executable, str(ROOT / "scripts" / "reload_server.py"), app_factory, "--factory"]
-    options = ["--port", str(port), "--reload", "--reload-dir", str(source)]
-    return Service(name, command + options, ROOT)
+    options = ["--host", "127.0.0.1", "--port", str(port)]
+    reload = ["--reload", "--reload-dir", str(source)]
+    return Service(name, command + options + reload, ROOT)
 
 
 def stack(npm: str) -> list[Service]:
