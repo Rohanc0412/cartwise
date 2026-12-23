@@ -1,0 +1,50 @@
+[project]
+name = "cartwise"
+version = "0.1.0"
+description = "E-commerce store with hybrid search, recommendations and reliable checkout"
+requires-python = "==3.12.*"
+# The root depends on every member, so a plain `uv run` installs them all.
+dependencies = ["commerce-api", "search-api", "pipelines"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["commerce-api", "search-api", "pipelines"]
+
+[tool.uv.sources]
+commerce-api = { workspace = true }
+search-api = { workspace = true }
+pipelines = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "C4", "PT", "RUF", "ARG", "S", "T20", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest uses assert.
+"**/tests/**" = ["S101"]
+# Developer command-line tools print, and start fixed commands as child processes.
+"scripts/**" = ["T20", "S603", "S607"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["commerce-api/tests", "search-api/tests", "pipelines/tests", "scripts/tests"]
+pythonpath = ["scripts"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]

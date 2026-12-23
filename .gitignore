@@ -1,2 +1,13 @@
 HANDOFF.md
 .claude/settings.local.json
+.env
+data/
+models/
+# Source packages may be called data or models; only generated output is ignored.
+!**/src/**/data/
+!**/src/**/models/
+node_modules/
+.venv/
+.next/
+__pycache__/
+test-results/
