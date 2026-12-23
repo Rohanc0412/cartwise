@@ -6,15 +6,18 @@ from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
-    """Connection settings; the default hosts and ports match docker-compose.yml."""
+    """Connection settings; the defaults fit the local services of docker-compose.yml.
+
+    So the API starts without .env. Everywhere else the environment holds the real values.
+    """
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5442
-    postgres_user: str
-    postgres_password: SecretStr
-    postgres_db: str
+    postgres_user: str = "cartwise"
+    postgres_password: SecretStr = SecretStr("cartwise")
+    postgres_db: str = "cartwise"
     redis_host: str = "127.0.0.1"
     redis_port: int = 6389
 

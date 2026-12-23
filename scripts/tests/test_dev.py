@@ -85,6 +85,12 @@ def test_storefront_scripts_use_port_3100() -> None:
     assert package["scripts"]["start"] == "next start -p 3100"
 
 
+def test_apis_listen_on_ipv4_only() -> None:
+    for service in dev.stack("npm")[:2]:
+        position = service.command.index("--host")
+        assert service.command[position + 1] == "127.0.0.1"
+
+
 def test_api_reloads_after_a_change_and_still_stops_cleanly(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

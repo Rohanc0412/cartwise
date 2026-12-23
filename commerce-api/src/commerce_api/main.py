@@ -1,26 +1,79 @@
 """Application factory for commerce-api."""
 
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from http import HTTPStatus
 from typing import Literal
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from sqlalchemy import text
+
+from commerce_api.catalog.router import router as catalog_router
+from commerce_api.db import SessionDep, open_sessions
+from commerce_api.errors import ApiError, add_error_handlers, error_doc
+from commerce_api.logs import REQUEST_ID_HEADER, RequestLogMiddleware, configure_logging
+from commerce_api.settings import Settings
 
 SERVICE_NAME = "commerce-api"
+STOREFRONT_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"]
+READY_TIMEOUT_SECONDS = 5
+DATABASE_UNAVAILABLE = error_doc(
+    HTTPStatus.SERVICE_UNAVAILABLE, "database_unavailable", "Postgres does not answer"
+)
+
+logger = logging.getLogger(__name__)
 
 
 class Health(BaseModel):
-    """Answer of the health check."""
+    """Answer of the health checks."""
 
     status: Literal["ok"] = "ok"
     service: str = SERVICE_NAME
 
 
-def create_app() -> FastAPI:
-    """Build the application."""
-    app = FastAPI(title=SERVICE_NAME)
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the application; without settings it reads them from the environment at startup."""
+    configure_logging()
 
-    @app.get("/health")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with open_sessions((settings or Settings()).database_url) as sessions:
+            app.state.sessions = sessions
+            yield
+
+    app = FastAPI(title=SERVICE_NAME, lifespan=lifespan)
+    # The last one added is the outermost, so answers to crashes get the CORS headers too.
+    app.add_middleware(RequestLogMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=STOREFRONT_ORIGINS,
+        allow_methods=["GET"],
+        allow_headers=[REQUEST_ID_HEADER],
+        expose_headers=[REQUEST_ID_HEADER],
+    )
+    add_error_handlers(app)
+    app.include_router(catalog_router)
+
+    @app.get("/health", tags=["health"])
     async def health() -> Health:
+        """Tell that the service runs; does not use the database."""
+        return Health()
+
+    @app.get("/ready", tags=["health"], responses=DATABASE_UNAVAILABLE)
+    async def ready(session: SessionDep) -> Health:
+        """Tell that the service can answer requests, because Postgres answers."""
+        try:
+            async with asyncio.timeout(READY_TIMEOUT_SECONDS):
+                await session.execute(text("SELECT 1"))
+        except Exception as error:  # Whatever the cause, the database cannot be used.
+            logger.warning("database unavailable", extra={"cause": repr(error)})
+            raise ApiError(
+                HTTPStatus.SERVICE_UNAVAILABLE, "database_unavailable", "Postgres does not answer"
+            ) from error
         return Health()
 
     return app
