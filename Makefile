@@ -10,8 +10,9 @@ endif
 NPM := cd "$$PWD" && npm --prefix storefront
 
 .DEFAULT_GOAL := help
-.PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql \
-	infra-up infra-down infra-reset infra-logs ingest-download ingest-profile
+.PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql migrate \
+	infra-up infra-down infra-reset infra-logs ingest-download ingest-profile ingest-load \
+	ingest-sample ingest-build-sample
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -70,8 +71,21 @@ sql: export override Q := $(value Q)
 sql: ## Run a query in the postgres container, for example: make sql Q="select 1"
 	docker compose exec postgres psql -U cartwise -d cartwise -c "$$Q"
 
+migrate: ## Bring the database schema up to date
+	uv run alembic -c commerce-api/alembic.ini upgrade head
+
 ingest-download: ## Download the raw data of one category, for example: CATEGORY=Video_Games
 	uv run python -m cartwise_pipelines.ingest.download $(CATEGORY)
 
 ingest-profile: ## Print a profile of the downloaded data; CATEGORY defaults to .env
 	uv run python -m cartwise_pipelines.ingest.profile $(CATEGORY)
+
+ingest-load: ## Clean the downloaded data and load it into Postgres; CATEGORY defaults to .env
+	uv run python -m cartwise_pipelines.ingest.clean $(CATEGORY)
+	uv run python -m cartwise_pipelines.ingest.load $(CATEGORY)
+
+ingest-sample: ## Load the 5,000-product sample from git; FORCE=1 lets it replace a bigger catalog
+	uv run python -m cartwise_pipelines.ingest.load --sample $(if $(filter 1,$(FORCE)),--force)
+
+ingest-build-sample: ## Write the sample again from the clean files of ingest-load
+	uv run python -m cartwise_pipelines.ingest.sample

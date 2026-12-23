@@ -1,0 +1,40 @@
+{
+  "rules_version": 2,
+  "category": "Industrial_and_Scientific",
+  "sources": {
+    "meta_Industrial_and_Scientific.jsonl.gz": {
+      "url": "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023/raw/meta_categories/meta_Industrial_and_Scientific.jsonl.gz",
+      "size": 281523932,
+      "etag": "\"10c7b6dc-62bda53cdf258\"",
+      "last_modified": null
+    },
+    "Industrial_and_Scientific.jsonl.gz": {
+      "url": "https://mcauleylab.ucsd.edu/public_datasets/data/amazon_2023/raw/review_categories/Industrial_and_Scientific.jsonl.gz",
+      "size": 675586079,
+      "etag": "\"2844a01f-62bdb7357acb4\"",
+      "last_modified": null
+    }
+  },
+  "catalog_cap": 150000,
+  "min_reviews_setting": null,
+  "min_reviews": 3,
+  "products_by_min_reviews": {
+    "1": 222912,
+    "2": 136965,
+    "3": 104853,
+    "5": 75216,
+    "10": 47185
+  },
+  "sample_seed": 20261223,
+  "sample_reviews_per_product": 5,
+  "sample_review_characters": 500,
+  "rows": {
+    "categories": 1268,
+    "brands": 3200,
+    "products": 5000,
+    "product_images": 21767,
+    "shoppers": 22458,
+    "reviews": 22738,
+    "bought_together": 0
+  }
+}

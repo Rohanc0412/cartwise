@@ -1,0 +1,93 @@
+"""The migrations run on a real, empty Postgres and give the tables of the models."""
+
+import asyncio
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+ALEMBIC_INI = Path(__file__).parent.parent / "alembic.ini"
+
+PRODUCT = (
+    "INSERT INTO products (id, title, description, features, price, average_rating, rating_count,"
+    " created_at) VALUES ('P1', 'Pad', '', '[]', 9.99, 4.5, 10, now())"
+)
+
+
+@pytest.fixture
+def config(postgres_url: str) -> Iterator[Config]:
+    config = Config(ALEMBIC_INI)
+    config.attributes["url"] = postgres_url
+    command.upgrade(config, "head")
+    yield config
+    command.downgrade(config, "base")
+
+
+def execute(url: str, *statements: str) -> list[str]:
+    """Run the statements in one transaction and return the first column of the last one."""
+
+    async def run() -> list[str]:
+        engine = create_async_engine(url, poolclass=NullPool)
+        async with engine.begin() as connection:
+            for statement in statements:
+                result = await connection.execute(text(statement))
+            return [str(row[0]) for row in result] if result.returns_rows else []
+
+    return asyncio.run(run())
+
+
+def test_migrations_match_the_models(config: Config) -> None:
+    command.check(config)  # Raises when autogenerate would find a difference.
+
+
+def test_downgrade_leaves_nothing_behind(config: Config, postgres_url: str) -> None:
+    command.downgrade(config, "base")
+
+    tables = execute(postgres_url, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    assert tables == ["alembic_version"]
+
+
+def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> None:
+    del config
+    definitions = "\n".join(
+        execute(postgres_url, "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'")
+    )
+
+    for index in (
+        "reviews USING btree (product_id, ",
+        'reviews USING btree (shopper_id, "timestamp")',
+        "products USING btree (category_id)",
+        "products USING btree (brand_id)",
+        "categories USING btree (parent_id)",
+        "bought_together USING btree (other_product_id)",
+    ):
+        assert index in definitions
+
+
+@pytest.mark.parametrize(
+    ("statement", "constraint"),
+    [
+        ("INSERT INTO inventory VALUES ('P1', -1, 0, 1)", "available"),
+        ("INSERT INTO inventory VALUES ('P1', 0, -1, 1)", "reserved"),
+        ("INSERT INTO inventory VALUES ('P2', 1, 0, 1)", "product_id"),
+        ("INSERT INTO product_images VALUES ('P2', 0, 'https://example.test')", "product_id"),
+        ("INSERT INTO bought_together VALUES ('P1', 'P1')", "other_product"),
+        ("UPDATE products SET price = NULL", "price"),
+        ("UPDATE products SET title = NULL", "title"),
+        ("UPDATE products SET price = -1", "price"),
+        ("UPDATE products SET brand_id = 7", "brand_id"),
+        ("UPDATE products SET category_id = 7", "category_id"),
+    ],
+)
+def test_database_rejects_invalid_rows(
+    config: Config, postgres_url: str, statement: str, constraint: str
+) -> None:
+    del config
+    with pytest.raises(IntegrityError, match=constraint):
+        execute(postgres_url, PRODUCT, statement)

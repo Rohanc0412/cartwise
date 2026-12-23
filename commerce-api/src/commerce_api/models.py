@@ -1,0 +1,134 @@
+"""Tables of the catalog. After a change here, add an Alembic migration."""
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    MetaData,
+    Numeric,
+    SmallInteger,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    """Fixed constraint names, so that migrations can refer to them."""
+
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": "fk_%(table_name)s_%(column_0_name)s",
+            "pk": "pk_%(table_name)s",
+        }
+    )
+    type_annotation_map = {str: Text, datetime: DateTime(timezone=True)}  # noqa: RUF012
+
+
+class Category(Base):
+    """A node of the category tree; path holds all names from the root, joined with " > "."""
+
+    __tablename__ = "categories"
+    # Deferred: a bulk load may move a path from one id to another in one transaction.
+    __table_args__ = (UniqueConstraint("path", deferrable=True, initially="DEFERRED"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    name: Mapped[str]
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), index=True)
+    path: Mapped[str]
+
+
+class Brand(Base):
+    __tablename__ = "brands"
+    __table_args__ = (UniqueConstraint("name", deferrable=True, initially="DEFERRED"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    name: Mapped[str]
+
+
+class Product(Base):
+    """A product; the id is the parent_asin of the source, which covers all variants."""
+
+    __tablename__ = "products"
+    __table_args__ = (CheckConstraint("price >= 0", name="price_not_negative"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    title: Mapped[str]
+    description: Mapped[str]
+    features: Mapped[list[str]] = mapped_column(JSONB)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("brands.id"), index=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), index=True)
+    # Both come from the source and count ratings without a text, so they differ from reviews.
+    average_rating: Mapped[Decimal] = mapped_column(Numeric(2, 1))
+    rating_count: Mapped[int]
+    created_at: Mapped[datetime]
+
+
+class ProductImage(Base):
+    __tablename__ = "product_images"
+
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    url: Mapped[str]
+
+
+class Shopper(Base):
+    """A reviewer of the source."""
+
+    __tablename__ = "shoppers"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),
+        Index(None, "product_id", "timestamp"),
+        Index(None, "shopper_id", "timestamp"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"))
+    shopper_id: Mapped[str] = mapped_column(ForeignKey("shoppers.id"))
+    rating: Mapped[int] = mapped_column(SmallInteger)
+    title: Mapped[str]
+    text: Mapped[str]
+    timestamp: Mapped[datetime]
+    helpful_votes: Mapped[int]
+    verified_purchase: Mapped[bool]
+
+
+class BoughtTogether(Base):
+    __tablename__ = "bought_together"
+    __table_args__ = (CheckConstraint("product_id <> other_product_id", name="other_product"),)
+
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    other_product_id: Mapped[str] = mapped_column(
+        ForeignKey("products.id"), primary_key=True, index=True
+    )
+
+
+class Inventory(Base):
+    """Stock of a product; version grows with every change."""
+
+    __tablename__ = "inventory"
+    __table_args__ = (
+        CheckConstraint("available >= 0", name="available_not_negative"),
+        CheckConstraint("reserved >= 0", name="reserved_not_negative"),
+    )
+
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    available: Mapped[int]
+    reserved: Mapped[int]
+    version: Mapped[int]
