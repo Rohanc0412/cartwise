@@ -698,15 +698,19 @@ name = "search-api"
 version = "0.1.0"
 source = { editable = "search-api" }
 dependencies = [
+    { name = "asyncpg" },
     { name = "fastapi" },
     { name = "pydantic-settings" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "asyncpg", specifier = ">=0.32.0" },
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.10" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 

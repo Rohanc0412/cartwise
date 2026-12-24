@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "Search, recommendations and review Q&A API"
 requires-python = "==3.12.*"
 dependencies = [
+    "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
     "pydantic-settings>=2.16.4",
+    "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn>=0.58.0",
 ]
 

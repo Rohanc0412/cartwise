@@ -16,7 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -50,7 +50,15 @@ class Category(Base):
 
 class Brand(Base):
     __tablename__ = "brands"
-    __table_args__ = (UniqueConstraint("name", deferrable=True, initially="DEFERRED"),)
+    __table_args__ = (
+        UniqueConstraint("name", deferrable=True, initially="DEFERRED"),
+        Index(
+            "ix_brands_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
     name: Mapped[str]
@@ -77,6 +85,13 @@ class Product(Base):
             text("rating_count DESC"),
             text("id DESC"),
         ),
+        Index("ix_products_search_vector", "search_vector", postgresql_using="gin"),
+        Index(
+            "ix_products_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
@@ -90,6 +105,8 @@ class Product(Base):
     average_rating: Mapped[Decimal] = mapped_column(Numeric(2, 1))
     rating_count: Mapped[int]
     created_at: Mapped[datetime]
+    # Triggers of migration 0003 fill it. Only search-api reads it, so it is not loaded here.
+    search_vector: Mapped[str | None] = mapped_column(TSVECTOR, deferred=True)
 
 
 class ProductImage(Base):

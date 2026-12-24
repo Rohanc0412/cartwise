@@ -1,6 +1,8 @@
 """Settings read from environment variables, or from .env in the working directory."""
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
@@ -10,3 +12,22 @@ class Settings(BaseSettings):
 
     # In the environment this is a JSON list.
     storefront_origins: list[str] = ["http://localhost:3100", "http://127.0.0.1:3100"]
+    postgres_host: str = "127.0.0.1"
+    postgres_port: int = 5442
+    postgres_user: str = "cartwise"
+    postgres_password: SecretStr = SecretStr("cartwise")
+    postgres_db: str = "cartwise"
+    # Longest time of one database statement. Zero would turn the limit off in Postgres.
+    search_statement_timeout_ms: int = Field(500, gt=0)
+
+    @property
+    def database_url(self) -> URL:
+        """Address of the database for SQLAlchemy; its text form hides the password."""
+        return URL.create(
+            "postgresql+asyncpg",
+            username=self.postgres_user,
+            password=self.postgres_password.get_secret_value(),
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )

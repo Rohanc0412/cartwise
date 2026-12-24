@@ -66,6 +66,9 @@ def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> No
         "products USING btree (brand_id)",
         "categories USING btree (parent_id)",
         "bought_together USING btree (other_product_id)",
+        "products USING gin (search_vector)",
+        "products USING gin (title gin_trgm_ops)",
+        "brands USING gin (name gin_trgm_ops)",
     ):
         assert index in definitions
 
@@ -91,3 +94,51 @@ def test_database_rejects_invalid_rows(
     del config
     with pytest.raises(IntegrityError, match=constraint):
         execute(postgres_url, PRODUCT, statement)
+
+
+SEARCH_VECTOR = "SELECT search_vector FROM products"
+
+
+def test_existing_products_get_a_search_vector(config: Config, postgres_url: str) -> None:
+    command.downgrade(config, "0002")
+    execute(
+        postgres_url,
+        "INSERT INTO brands VALUES (1, 'Acme')",
+        PRODUCT,
+        """UPDATE products SET brand_id = 1, features = '["Soft grip", "Washable"]',
+            description = 'For desks'""",
+    )
+
+    command.upgrade(config, "head")
+
+    vector = execute(postgres_url, SEARCH_VECTOR)
+    assert vector == ["'acm':2B 'desk':8 'grip':4C 'pad':1A 'soft':3C 'washabl':6C"]
+
+
+@pytest.mark.parametrize(
+    ("change", "word"),
+    [
+        ("UPDATE products SET title = 'Novel'", "'novel':1A"),
+        ("UPDATE products SET description = 'Novel'", "'novel':3"),
+        ("""UPDATE products SET features = '["Novel"]'""", "'novel':3C"),
+        ("UPDATE products SET brand_id = 2", "'novel':2B"),
+        ("UPDATE brands SET name = 'Novel Things' WHERE id = 1", "'novel':2B"),
+        # The upsert of the loader.
+        (
+            "INSERT INTO brands VALUES (1, 'Novel Parts')"
+            " ON CONFLICT (id) DO UPDATE SET name = excluded.name",
+            "'novel':2B",
+        ),
+    ],
+)
+def test_the_search_vector_follows_every_change(
+    config: Config, postgres_url: str, change: str, word: str
+) -> None:
+    del config
+    execute(postgres_url, "INSERT INTO brands VALUES (1, 'Acme'), (2, 'Novel')", PRODUCT)
+    execute(postgres_url, "UPDATE products SET brand_id = 1")
+    assert execute(postgres_url, SEARCH_VECTOR) == ["'acm':2B 'pad':1A"]
+
+    [vector] = execute(postgres_url, change, SEARCH_VECTOR)
+
+    assert word in vector
