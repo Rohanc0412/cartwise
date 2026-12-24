@@ -46,10 +46,12 @@ export function findCategoryPath(tree: CategoryNode[], id: number): CategoryNode
   return null;
 }
 
-/** Smaller categories are mostly leftovers of old promotions. */
-const MIN_PRODUCTS = 20;
-/** Names that mean nothing to a shopper. */
-const HIDDEN_NAMES = new Set(["Persona Template", "B2B"]);
+/**
+ * The rule for listed categories is in shared/src/cartwise_shared/categories.py, which autocomplete
+ * uses too. Change it there first; a test compares these values with it.
+ */
+export const MIN_PRODUCTS = 20;
+export const HIDDEN_NAMES = new Set(["Persona Template", "B2B"]);
 
 /**
  * The categories for the menu and the home page, the biggest first. Tiny and junk ones are left

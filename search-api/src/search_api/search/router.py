@@ -1,4 +1,4 @@
-"""Endpoint of the search."""
+"""Endpoints of search and autocomplete."""
 
 from http import HTTPStatus
 from typing import Annotated
@@ -6,9 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 
 from search_api.errors import ApiError, error_doc
+from search_api.search.autocomplete import Autocompleter
 from search_api.search.hybrid import Searcher
 from search_api.search.products import SearchTimeout
-from search_api.search.schemas import SearchQuery, SearchResults
+from search_api.search.schemas import AutocompleteQuery, SearchQuery, SearchResults, Suggestion
 
 router = APIRouter()
 
@@ -18,6 +19,11 @@ NOT_IMPLEMENTED = (
     "The mode reranked is not available yet",
 )
 SEARCH_TIMEOUT = (HTTPStatus.GATEWAY_TIMEOUT, "search_timeout", "The search took too long")
+INVALID_AUTOCOMPLETE = (
+    HTTPStatus.UNPROCESSABLE_ENTITY,
+    "invalid_request",
+    "q: String should have at least 2 characters",
+)
 INVALID_REQUEST = (
     HTTPStatus.UNPROCESSABLE_ENTITY,
     "invalid_request",
@@ -41,3 +47,12 @@ async def search(request: Request, query: Annotated[SearchQuery, Query()]) -> Se
         return await searcher.search(query)
     except SearchTimeout as error:
         raise ApiError(*SEARCH_TIMEOUT) from error
+
+
+@router.get("/autocomplete", tags=["search"], responses=error_doc(*INVALID_AUTOCOMPLETE))
+async def autocomplete(
+    request: Request, query: Annotated[AutocompleteQuery, Query()]
+) -> list[Suggestion]:
+    """Suggest up to 8 products, brands and categories; none when it takes too long."""
+    autocompleter: Autocompleter = request.app.state.autocompleter
+    return await autocompleter.suggest(query.q)

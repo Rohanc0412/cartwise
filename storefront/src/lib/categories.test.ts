@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test } from "vitest";
 
 import {
   categoryHref,
   type CategoryNode,
   findCategoryPath,
+  HIDDEN_NAMES,
   listedCategories,
+  MIN_PRODUCTS,
   parseCategoryId,
   slugify,
   withQuery,
@@ -62,6 +66,17 @@ test("junk categories are not listed, but their address still finds them", () =>
   for (const category of junk) {
     expect(findCategoryPath(categories, category.id)).toEqual([category]);
   }
+});
+
+test("the rule for listed categories is the one that autocomplete uses", () => {
+  const rule = readFileSync(
+    new URL("../../../shared/src/cartwise_shared/categories.py", import.meta.url),
+    "utf8",
+  );
+  const names = /^HIDDEN_CATEGORY_NAMES = \((.*)\)$/m.exec(rule)?.[1] ?? "";
+
+  expect(/^MIN_LISTED_PRODUCTS = (\d+)$/m.exec(rule)?.[1]).toBe(String(MIN_PRODUCTS));
+  expect([...names.matchAll(/"([^"]+)"/g)].map((match) => match[1])).toEqual([...HIDDEN_NAMES]);
 });
 
 test("a redirect keeps the query", () => {

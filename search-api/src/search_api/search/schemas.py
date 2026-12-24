@@ -26,7 +26,7 @@ class SearchQuery(SearchFilters):
     )
     limit: int = Field(24, ge=1, le=100, description="Most items on a page")
     offset: int = Field(
-        0, ge=0, description="Items to skip; each side of the search finds at most 100 products"
+        0, ge=0, description="Items to skip; `total` is the number of items on all pages"
     )
     debug: bool = Field(False, description="Add the scores of each item")
 
@@ -64,10 +64,83 @@ class SearchItem(BaseModel):
     scores: Scores | None = Field(description="Only with debug=true")
 
 
+class CategoryFacet(BaseModel):
+    """A category with products below it; the filter is category_id."""
+
+    id: int = Field(examples=[85])
+    name: str = Field(examples=["Fasteners"])
+    parent_id: int | None = Field(description="null for a top category", examples=[1])
+    count: int = Field(
+        description="At least this many, including all categories below it", examples=[42]
+    )
+
+
+class BrandFacet(BaseModel):
+    """The filter is brand_id."""
+
+    id: int = Field(examples=[7])
+    name: str = Field(examples=["3M"])
+    count: int = Field(examples=[42])
+
+
+class PriceFacet(BaseModel):
+    """A price range with both ends included; the filters are min_price and max_price."""
+
+    min_price: Decimal | None = Field(description="null for no limit", examples=["25.00"])
+    max_price: Decimal | None = Field(description="null for no limit", examples=["49.99"])
+    count: int = Field(examples=[42])
+
+
+class RatingFacet(BaseModel):
+    """Products with at least this average rating; the filter is min_rating."""
+
+    min_rating: int = Field(examples=[4])
+    count: int = Field(examples=[42])
+
+
+class Facets(BaseModel):
+    """How many products each filter value has. A count is a lower bound: choosing the value returns
+    at least that many products, never fewer, because the search then looks for more of them.
+
+    Each facet ignores its own active filter, so its other values keep their counts.
+    """
+
+    categories: list[CategoryFacet] = Field(
+        description="The 20 with the most products; the parent of a listed one is listed too"
+    )
+    brands: list[BrandFacet] = Field(description="The 20 with the most products")
+    prices: list[PriceFacet]
+    ratings: list[RatingFacet]
+
+
 class SearchResults(BaseModel):
     """One page of products, best first."""
 
     items: list[SearchItem]
+    total: int = Field(description="Products on all pages; a search ranks a limited number")
+    facets: Facets | None = Field(description="null when counting took too long")
     degraded: bool = Field(
-        description="One side of a hybrid search took too long, so only the other one counts"
+        description="Something took too long: one side of a hybrid search, so only the other one "
+        "counts for the items or the facets, or all of the facets, which are then null"
     )
+
+
+class AutocompleteQuery(BaseModel):
+    """Query parameters of autocomplete."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    q: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=2, max_length=100, pattern=r"^[^\x00]*$"
+        ),
+    ] = Field(description="What the shopper has typed so far", examples=["wirel"])
+
+
+class Suggestion(BaseModel):
+    """Something that the shopper may be typing."""
+
+    type: Literal["product", "brand", "category"]
+    label: str = Field(examples=["Wireless Endoscope"])
+    url: str = Field(description="Page of the storefront", examples=["/p/B01AGPTD1U"])

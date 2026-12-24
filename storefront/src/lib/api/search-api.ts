@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/autocomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Autocomplete
+         * @description Suggest up to 8 products, brands and categories; none when it takes too long.
+         */
+        get: operations["autocomplete_autocomplete_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -45,6 +65,55 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * BrandFacet
+         * @description The filter is brand_id.
+         */
+        BrandFacet: {
+            /**
+             * Id
+             * @example 7
+             */
+            id: number;
+            /**
+             * Name
+             * @example 3M
+             */
+            name: string;
+            /**
+             * Count
+             * @example 42
+             */
+            count: number;
+        };
+        /**
+         * CategoryFacet
+         * @description A category with products below it; the filter is category_id.
+         */
+        CategoryFacet: {
+            /**
+             * Id
+             * @example 85
+             */
+            id: number;
+            /**
+             * Name
+             * @example Fasteners
+             */
+            name: string;
+            /**
+             * Parent Id
+             * @description null for a top category
+             * @example 1
+             */
+            parent_id: number | null;
+            /**
+             * Count
+             * @description At least this many, including all categories below it
+             * @example 42
+             */
+            count: number;
+        };
         /** ErrorDetail */
         ErrorDetail: {
             /**
@@ -66,6 +135,29 @@ export interface components {
             error: components["schemas"]["ErrorDetail"];
         };
         /**
+         * Facets
+         * @description How many products each filter value has. A count is a lower bound: choosing the value returns
+         *     at least that many products, never fewer, because the search then looks for more of them.
+         *
+         *     Each facet ignores its own active filter, so its other values keep their counts.
+         */
+        Facets: {
+            /**
+             * Categories
+             * @description The 20 with the most products; the parent of a listed one is listed too
+             */
+            categories: components["schemas"]["CategoryFacet"][];
+            /**
+             * Brands
+             * @description The 20 with the most products
+             */
+            brands: components["schemas"]["BrandFacet"][];
+            /** Prices */
+            prices: components["schemas"]["PriceFacet"][];
+            /** Ratings */
+            ratings: components["schemas"]["RatingFacet"][];
+        };
+        /**
          * Health
          * @description Answer of the health check.
          */
@@ -82,8 +174,47 @@ export interface components {
              */
             service: string;
         };
+        /**
+         * PriceFacet
+         * @description A price range with both ends included; the filters are min_price and max_price.
+         */
+        PriceFacet: {
+            /**
+             * Min Price
+             * @description null for no limit
+             * @example 25.00
+             */
+            min_price: string | null;
+            /**
+             * Max Price
+             * @description null for no limit
+             * @example 49.99
+             */
+            max_price: string | null;
+            /**
+             * Count
+             * @example 42
+             */
+            count: number;
+        };
         PriceLimit: number | string;
         QueryText: string;
+        /**
+         * RatingFacet
+         * @description Products with at least this average rating; the filter is min_rating.
+         */
+        RatingFacet: {
+            /**
+             * Min Rating
+             * @example 4
+             */
+            min_rating: number;
+            /**
+             * Count
+             * @example 42
+             */
+            count: number;
+        };
         RowId: number;
         /**
          * Scores
@@ -151,8 +282,15 @@ export interface components {
             /** Items */
             items: components["schemas"]["SearchItem"][];
             /**
+             * Total
+             * @description Products on all pages; a search ranks a limited number
+             */
+            total: number;
+            /** @description null when counting took too long */
+            facets: components["schemas"]["Facets"] | null;
+            /**
              * Degraded
-             * @description One side of a hybrid search took too long, so only the other one counts
+             * @description Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null
              */
             degraded: boolean;
         };
@@ -173,6 +311,28 @@ export interface components {
              * @example 0.83
              */
             score: number;
+        };
+        /**
+         * Suggestion
+         * @description Something that the shopper may be typing.
+         */
+        Suggestion: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "product" | "brand" | "category";
+            /**
+             * Label
+             * @example Wireless Endoscope
+             */
+            label: string;
+            /**
+             * Url
+             * @description Page of the storefront
+             * @example /p/B01AGPTD1U
+             */
+            url: string;
         };
     };
     responses: never;
@@ -198,7 +358,7 @@ export interface operations {
                 mode?: components["schemas"]["SearchMode"];
                 /** @description Most items on a page */
                 limit?: number;
-                /** @description Items to skip; each side of the search finds at most 100 products */
+                /** @description Items to skip; `total` is the number of items on all pages */
                 offset?: number;
                 /** @description Add the scores of each item */
                 debug?: boolean;
@@ -263,6 +423,46 @@ export interface operations {
                      *       "error": {
                      *         "code": "search_timeout",
                      *         "message": "The search took too long"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    autocomplete_autocomplete_get: {
+        parameters: {
+            query: {
+                /** @description What the shopper has typed so far */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suggestion"][];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "q: String should have at least 2 characters"
                      *       }
                      *     }
                      */

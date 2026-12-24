@@ -1,6 +1,7 @@
 """Keyword search with the full-text search of Postgres."""
 
 import re
+from collections.abc import Sequence
 
 from sqlalchemy import ColumnElement, Text, cast, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,13 +21,19 @@ LENGTH_NORMALIZATION: ColumnElement[int] = literal_column("1")
 
 
 async def keyword_search(
-    session: AsyncSession, query: str, filters: SearchFilters | None = None, limit: int = 100
+    session: AsyncSession,
+    query: str,
+    filters: SearchFilters | None = None,
+    limit: int = 100,
+    category_ids: Sequence[int] | None = None,
 ) -> list[Hit]:
     """Return the best matches of a query in the syntax of web search engines.
 
     All words must occur, "quotes" need the exact phrase, `or` allows either side, and -word
     excludes. A query without a word to look for finds nothing: an empty one, only stop words, or
     only exclusions, which would match almost every product.
+
+    `category_ids` is described in filter_conditions.
 
     Raise SearchTimeout when a statement reaches the time limit. The transaction of the session has
     then failed, so roll it back or close the session.
@@ -35,7 +42,7 @@ async def keyword_search(
         parsed = await session.scalar(select(cast(func.websearch_to_tsquery(ENGLISH, query), Text)))
         if not _has_positive_term(parsed or ""):
             return []
-        return await _search(session, query, filters or SearchFilters(), limit)
+        return await _search(session, query, filters or SearchFilters(), limit, category_ids)
 
 
 def _has_positive_term(tsquery: str) -> bool:
@@ -58,12 +65,17 @@ def _has_positive_term(tsquery: str) -> bool:
 
 
 async def _search(
-    session: AsyncSession, query: str, filters: SearchFilters, limit: int
+    session: AsyncSession,
+    query: str,
+    filters: SearchFilters,
+    limit: int,
+    category_ids: Sequence[int] | None,
 ) -> list[Hit]:
     words = func.websearch_to_tsquery(ENGLISH, query)
     score = func.ts_rank_cd(PRODUCTS.c.search_vector, words, LENGTH_NORMALIZATION).label("score")
     statement = select(PRODUCTS.c.id, score).where(
-        PRODUCTS.c.search_vector.bool_op("@@")(words), *await filter_conditions(session, filters)
+        PRODUCTS.c.search_vector.bool_op("@@")(words),
+        *await filter_conditions(session, filters, category_ids),
     )
     statement = statement.order_by(
         score.desc(), PRODUCTS.c.rating_count.desc(), PRODUCTS.c.id

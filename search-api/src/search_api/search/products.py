@@ -40,7 +40,10 @@ PRODUCTS = table(
     column("search_vector", TSVECTOR),
     column("embedding", VECTOR(EMBEDDING.dimension)),
 )
-CATEGORIES = table("categories", column("id", Integer), column("parent_id", Integer))
+CATEGORIES = table(
+    "categories", column("id", Integer), column("name", Text), column("parent_id", Integer)
+)
+BRANDS = table("brands", column("id", Integer), column("name", Text))
 IMAGES = table(
     "product_images", column("product_id", Text), column("position", Integer), column("url", Text)
 )
@@ -87,16 +90,29 @@ def raise_search_timeout() -> Iterator[None]:
         raise
 
 
+async def load_category_ids(session: AsyncSession, category_id: int) -> list[int]:
+    """Return the ids of a category and all categories below it. Raise SearchTimeout like the
+    searches do."""
+    with raise_search_timeout():
+        return list(await session.scalars(_subtree(category_id)))
+
+
 async def filter_conditions(
-    session: AsyncSession, filters: SearchFilters
+    session: AsyncSession, filters: SearchFilters, category_ids: Sequence[int] | None = None
 ) -> list[ColumnElement[bool]]:
-    """Return the conditions on PRODUCTS; none without filters."""
+    """Return the conditions on PRODUCTS; none without filters.
+
+    `category_ids` is the answer of load_category_ids, for a caller that searches several times.
+    """
     conditions: list[ColumnElement[bool]] = []
     if filters.category_id is not None:
         # Loaded first, because Postgres cannot estimate how many products a recursive subquery
         # matches.
-        ids = list(await session.scalars(_subtree(filters.category_id)))
-        conditions.append(PRODUCTS.c.category_id == any_(literal(ids, ARRAY(Integer))))
+        if category_ids is None:
+            category_ids = await load_category_ids(session, filters.category_id)
+        conditions.append(
+            PRODUCTS.c.category_id == any_(literal(list(category_ids), ARRAY(Integer)))
+        )
     if filters.brand_id is not None:
         conditions.append(PRODUCTS.c.brand_id == filters.brand_id)
     if filters.min_price is not None:
