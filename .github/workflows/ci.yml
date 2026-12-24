@@ -50,6 +50,7 @@ jobs:
               - commerce-api/**
               - search-api/**
               - pipelines/**
+              - shared/**
               - scripts/**
               - docker-compose.yml
               - .env.example
@@ -63,6 +64,8 @@ jobs:
               - commerce-api/pyproject.toml
               - search-api/src/**
               - search-api/pyproject.toml
+              - shared/src/**
+              - shared/pyproject.toml
               - scripts/export_openapi.py
 
   python:

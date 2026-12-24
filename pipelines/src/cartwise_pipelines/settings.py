@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     min_reviews: PositiveInt | None = None
 
 
+class EmbeddingSettings(BaseSettings):
+    """Where the downloaded models and the reports of the embedding commands go."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    models_dir: Path = Path("models")
+    embeddings_dir: Path = Path("data/embeddings")
+
+
 class DatabaseSettings(BaseSettings):
     """Connection settings; the default host and port match docker-compose.yml."""
 

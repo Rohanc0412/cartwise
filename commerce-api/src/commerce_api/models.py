@@ -3,6 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -92,6 +93,13 @@ class Product(Base):
             postgresql_using="gin",
             postgresql_ops={"title": "gin_trgm_ops"},
         ),
+        Index(
+            "ix_products_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+            postgresql_with={"m": 16, "ef_construction": 64},
+        ),
     )
 
     id: Mapped[str] = mapped_column(primary_key=True)
@@ -107,6 +115,9 @@ class Product(Base):
     created_at: Mapped[datetime]
     # Triggers of migration 0003 fill it. Only search-api reads it, so it is not loaded here.
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR, deferred=True)
+    # make index fills both; the hash tells whether the vector still fits the text and the model.
+    embedding: Mapped[list[float] | None] = mapped_column(VECTOR(384), deferred=True)
+    embedding_hash: Mapped[str | None] = mapped_column(deferred=True)
 
 
 class ProductImage(Base):

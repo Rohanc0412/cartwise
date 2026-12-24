@@ -5,6 +5,7 @@ description = "Search, recommendations and review Q&A API"
 requires-python = "==3.12.*"
 dependencies = [
     "asyncpg>=0.32.0",
+    "cartwise-shared",
     "fastapi>=0.168.4",
     "pydantic-settings>=2.16.4",
     "sqlalchemy[asyncio]>=2.1.10",
@@ -14,3 +15,6 @@ dependencies = [
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+cartwise-shared = { workspace = true }

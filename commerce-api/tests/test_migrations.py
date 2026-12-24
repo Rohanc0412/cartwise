@@ -69,6 +69,7 @@ def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> No
         "products USING gin (search_vector)",
         "products USING gin (title gin_trgm_ops)",
         "brands USING gin (name gin_trgm_ops)",
+        "products USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')",
     ):
         assert index in definitions
 
@@ -142,3 +143,18 @@ def test_the_search_vector_follows_every_change(
     [vector] = execute(postgres_url, change, SEARCH_VECTOR)
 
     assert word in vector
+
+
+def test_a_failed_build_of_the_vector_index_is_repeated(config: Config, postgres_url: str) -> None:
+    command.downgrade(config, "0004")
+    # A concurrent build that stops leaves an unusable index with this name behind.
+    execute(postgres_url, "CREATE INDEX ix_products_embedding ON products (embedding_hash)")
+
+    command.upgrade(config, "head")
+
+    [definition] = execute(
+        postgres_url,
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_products_embedding'",
+    )
+    assert "USING hnsw" in definition
+    assert execute(postgres_url, "SELECT bool_and(indisvalid) FROM pg_index") == ["True"]
