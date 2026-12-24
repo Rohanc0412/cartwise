@@ -1,6 +1,6 @@
 import asyncio
 import gzip
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import asyncpg
@@ -31,19 +31,21 @@ def raw_files(tmp_path: Path) -> CategoryFiles:
 
 
 @pytest.fixture(scope="session")
-def postgres() -> Iterator[PostgresContainer]:
-    """A Postgres server of the same version as in docker-compose.yml."""
-    with PostgresContainer("pgvector/pgvector:0.8.7-pg16") as container:
-        yield container
-
-
-@pytest.fixture(scope="session")
 def template_database(postgres: PostgresContainer) -> str:
     """The name of a database with the tables of commerce-api and no rows."""
+    name = "catalog_template"
+
+    async def create() -> None:
+        connection = await asyncpg.connect(postgres.get_connection_url(driver=None))
+        await connection.execute(f"CREATE DATABASE {name}")
+        await connection.close()
+
+    asyncio.run(create())
+    server = postgres.get_connection_url(driver="asyncpg").rsplit("/", 1)[0]
     config = Config(ALEMBIC_INI)
-    config.attributes["url"] = postgres.get_connection_url(driver="asyncpg")
+    config.attributes["url"] = f"{server}/{name}"
     command.upgrade(config, "head")
-    return postgres.dbname
+    return name
 
 
 @pytest.fixture

@@ -1,0 +1,134 @@
+# Runs the checks of `make check`, plus the production build of the storefront.
+# Browser tests (make test-e2e) are not part of CI yet.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run in progress; a push to main does not.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_FROZEN: "1" # `uv run` in the Makefile must not update uv.lock.
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      # A run started by hand has nothing to compare with, so it checks everything.
+      python: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.python == 'true' }}
+      storefront: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.storefront == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          # Without a token it compares with git, so it needs no permission to read pull requests.
+          token: ""
+          filters: |
+            shared: &shared
+              - Makefile
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .gitattributes
+              - .github/**
+            python:
+              - *shared
+              - conftest.py
+              - commerce-api/**
+              - search-api/**
+              - pipelines/**
+              - scripts/**
+              - docker-compose.yml
+              - .env.example
+              # scripts/tests checks the port in this file.
+              - storefront/package.json
+            # The API types of the storefront are generated from the source of the APIs.
+            storefront:
+              - *shared
+              - storefront/**
+              - commerce-api/src/**
+              - commerce-api/pyproject.toml
+              - search-api/src/**
+              - search-api/pyproject.toml
+              - scripts/export_openapi.py
+
+  python:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # uv takes the Python version from .python-version. v7 is the last major tag of this action;
+      # newer versions have only exact tags.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      # Before the tests, so that a slow download does not count as a container that fails to start.
+      - run: make test-images
+      - run: make lint-python
+      - run: make typecheck-python
+      - run: make test-python ARGS="--junitxml=test-results/pytest.xml"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: pytest-results
+          path: test-results/
+          if-no-files-found: ignore
+
+  storefront:
+    needs: changes
+    if: needs.changes.outputs.storefront == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: storefront/package-lock.json
+      # check-client exports the OpenAPI documents from the Python code.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - run: npm --prefix storefront ci
+      - run: make lint-storefront
+      - run: make check-client
+      - run: make typecheck-storefront
+      - run: make test-storefront VITEST_ARGS="--reporter=default --reporter=junit --outputFile.junit=test-results/vitest.xml"
+      - run: make build-storefront
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: vitest-results
+          path: storefront/test-results/
+          if-no-files-found: ignore
+
+  # The one check to require in the branch protection of main. Skipped jobs count as passed.
+  ci-ok:
+    needs: [changes, python, storefront]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

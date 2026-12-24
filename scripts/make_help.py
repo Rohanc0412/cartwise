@@ -12,4 +12,4 @@ def list_targets(makefile: str) -> list[tuple[str, str]]:
 if __name__ == "__main__":
     makefile_path = Path(__file__).parent.parent / "Makefile"
     for target, description in list_targets(makefile_path.read_text(encoding="utf-8")):
-        print(f"{target:<16} {description}")
+        print(f"{target:<20} {description}")

@@ -38,6 +38,7 @@ class Service:
     name: str
     command: Sequence[str]
     cwd: Path
+    stops_children: bool = False  # On Ctrl+C the main process ends its child processes itself.
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,9 @@ def log(name: str, text: str) -> None:
 
 def start(service: Service) -> Running:
     """Start a service and print its output line by line."""
+    creation_flags = 0
     if sys.platform == "win32":
+        creation_flags = subprocess.CREATE_NO_WINDOW
         # Children inherit "ignore Ctrl+C" from this process, which some shells and tools set.
         ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
     process = subprocess.Popen(
@@ -70,7 +73,7 @@ def start(service: Service) -> Running:
         text=True,
         encoding="utf-8",
         errors="replace",
-        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        creationflags=creation_flags,
         start_new_session=sys.platform != "win32",
     )
 
@@ -83,14 +86,18 @@ def start(service: Service) -> Running:
     return Running(service, process, reader)
 
 
-def send_ctrl_c(process: subprocess.Popen[str]) -> None:
+def send_ctrl_c(running: Running) -> None:
     """Send Ctrl+C to a service and all of its child processes."""
+    process = running.process
     if sys.platform == "win32":
         subprocess.run(
             [sys.executable, "-c", SEND_CTRL_C, str(process.pid)],
             creationflags=subprocess.CREATE_NO_WINDOW,
             check=False,
         )
+    elif running.service.stops_children:
+        # A uvicorn worker that gets a second signal may skip the shutdown of the application.
+        process.send_signal(signal.SIGINT)
     else:
         os.killpg(process.pid, signal.SIGINT)
 
@@ -109,7 +116,7 @@ def stop(running: Iterable[Running], grace_seconds: float = 8) -> None:
     """Ask every service to stop, then kill those still running after the grace period."""
     active = [item for item in running if item.process.poll() is None]
     for item in active:
-        send_ctrl_c(item.process)
+        send_ctrl_c(item)
     deadline = time.monotonic() + grace_seconds
     for item in active:
         try:
@@ -169,7 +176,7 @@ def api(name: str, app_factory: str, port: int, source: Path) -> Service:
     command = [sys.executable, str(ROOT / "scripts" / "reload_server.py"), app_factory, "--factory"]
     options = ["--host", "127.0.0.1", "--port", str(port)]
     reload = ["--reload", "--reload-dir", str(source)]
-    return Service(name, command + options + reload, ROOT)
+    return Service(name, command + options + reload, ROOT, stops_children=True)
 
 
 def stack(npm: str) -> list[Service]:
