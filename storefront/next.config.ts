@@ -28,6 +28,9 @@ const nextConfig: NextConfig = {
     remotePatterns: [{ protocol: "https", hostname: "m.media-amazon.com", pathname: "/images/**" }],
   },
   cacheComponents: true,
+  // src/proxy.ts adds this to the user agent of the pages that wait for generateMetadata. It takes
+  // the place of the bots listed by Next.js, which need the same only on those pages.
+  htmlLimitedBots: /wait-for-metadata/,
   partialPrefetching: true,
   turbopack: {
     rules: {
