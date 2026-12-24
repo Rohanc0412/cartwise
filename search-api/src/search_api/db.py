@@ -1,0 +1,30 @@
+"""Read-only database sessions. commerce-api owns the schema and is the one that writes."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from search_api.settings import Settings
+
+
+@asynccontextmanager
+async def open_sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Yield a factory for sessions that share one connection pool."""
+    engine = create_async_engine(
+        settings.database_url,
+        # The ping replaces connections that broke, for example because Postgres restarted.
+        pool_pre_ping=True,
+        connect_args={
+            "server_settings": {
+                # Postgres then rejects every write, so a mistake here cannot change the catalog.
+                "default_transaction_read_only": "on",
+                # In milliseconds. Postgres stops a longer statement.
+                "statement_timeout": str(settings.search_statement_timeout_ms),
+            }
+        },
+    )
+    try:
+        yield async_sessionmaker(engine, expire_on_commit=False)
+    finally:
+        await engine.dispose()
