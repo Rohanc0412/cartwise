@@ -35,10 +35,9 @@ DELETE FROM inventory WHERE product_id = 'P05';
 
 
 @pytest.fixture(scope="session")
-def postgres_url() -> Iterator[str]:
-    """The URL of an empty Postgres of the same version as in docker-compose.yml."""
-    with PostgresContainer("pgvector/pgvector:0.8.7-pg16", driver="asyncpg") as container:
-        yield container.get_connection_url()
+def postgres_url(postgres: PostgresContainer) -> str:
+    """The URL of the default database, which only the tests of the migrations change."""
+    return postgres.get_connection_url(driver="asyncpg")
 
 
 @pytest.fixture(scope="session")

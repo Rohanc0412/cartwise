@@ -1,5 +1,6 @@
 # Developer commands. Recipes run in Bash: Git Bash on Windows, the system Bash elsewhere.
 # ARGS is passed to pytest, for example: make test-commerce ARGS="-k health"
+# CI (.github/workflows/ci.yml) runs the -python and -storefront halves of check in separate jobs.
 ifeq ($(OS),Windows_NT)
 SHELL := C:/Program Files/Git/bin/bash.exe
 else
@@ -10,9 +11,10 @@ endif
 NPM := cd "$$PWD" && npm --prefix storefront
 
 .DEFAULT_GOAL := help
-.PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql migrate \
-	infra-up infra-down infra-reset infra-logs ingest-download ingest-profile ingest-load \
-	ingest-sample ingest-build-sample gen-client check-client test-e2e ui-shots
+.PHONY: help setup check lint lint-python lint-storefront typecheck typecheck-python \
+	typecheck-storefront test test-python test-storefront test-images test-commerce test-search \
+	test-pipelines build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
+	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample gen-client check-client test-e2e ui-shots
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -24,22 +26,40 @@ setup: ## Install the locked Python and npm dependencies and the test browser
 
 check: lint check-client typecheck test ## Run lint, type checks and tests for everything
 
-lint: ## Check style and formatting of Python and TypeScript
+lint: lint-python lint-storefront ## Check style and formatting of Python and TypeScript
+
+lint-python: ## Check style and formatting of Python
 	uv run ruff check
 	uv run ruff format --check
+
+lint-storefront: ## Check style of TypeScript
 	$(NPM) run lint
 
+typecheck: typecheck-python typecheck-storefront ## Check types with mypy --strict and tsc
+
 # One mypy run per project, because the projects have test files with the same name.
-typecheck: ## Check types with mypy --strict and tsc
+typecheck-python: ## Check types with mypy --strict
 	uv run mypy --strict commerce-api
 	uv run mypy --strict search-api
 	uv run mypy --strict pipelines
-	uv run mypy --strict scripts
+	uv run mypy --strict scripts conftest.py
+
+typecheck-storefront: ## Check types with tsc
 	$(NPM) run typecheck
 
-test: ## Run all tests; ARGS goes to pytest
+test: test-python test-storefront ## Run all tests; ARGS goes to pytest, VITEST_ARGS to Vitest
+
+test-python: ## Run all Python tests; ARGS goes to pytest
 	uv run pytest $(ARGS)
-	$(NPM) test
+
+test-storefront: ## Run the storefront tests; VITEST_ARGS goes to Vitest
+	$(NPM) test -- $(VITEST_ARGS)
+
+# Compose reads .env.example here, so this works without .env. Testcontainers starts a third image,
+# Ryuk, which removes the containers of a test run that was stopped.
+test-images: ## Download the images of the test containers before the tests need them
+	docker compose --env-file .env.example pull postgres redis
+	docker pull "$$(uv run python -c 'from testcontainers.core.config import testcontainers_config as c; print(c.ryuk_image)')"
 
 test-commerce: ## Run the commerce-api tests; ARGS goes to pytest
 	uv run pytest commerce-api $(ARGS)
@@ -58,6 +78,9 @@ ui-shots: export ROUTE := $(ROUTE)
 ui-shots: export MSYS2_ENV_CONV_EXCL := ROUTE
 ui-shots: ## Save screenshots of a route in 3 widths and 2 themes, for example: ROUTE=/design
 	$(NPM) run ui-shots
+
+build-storefront: ## Build the storefront for production; needs no running API
+	$(NPM) run build
 
 dev: ## Run both APIs and the storefront with live reload; Ctrl+C stops all
 	uv run python scripts/dev.py
