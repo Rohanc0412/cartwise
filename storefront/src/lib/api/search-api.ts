@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description Search products by words, by meaning, or both.
+         */
+        get: operations["search_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -25,6 +45,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ErrorDetail */
+        ErrorDetail: {
+            /**
+             * Code
+             * @description Stable name of the error, for programs
+             */
+            code: string;
+            /**
+             * Message
+             * @description Explanation for people; the text may change
+             */
+            message: string;
+        };
+        /**
+         * ErrorResponse
+         * @description Body of every answer with a status of 400 or higher.
+         */
+        ErrorResponse: {
+            error: components["schemas"]["ErrorDetail"];
+        };
         /**
          * Health
          * @description Answer of the health check.
@@ -42,6 +82,98 @@ export interface components {
              */
             service: string;
         };
+        PriceLimit: number | string;
+        QueryText: string;
+        RowId: number;
+        /**
+         * Scores
+         * @description Why a product is at its place; null for a side that did not run or did not find it.
+         */
+        Scores: {
+            /** @description Full-text rank of Postgres */
+            keyword: components["schemas"]["SideScore"] | null;
+            /** @description Cosine similarity */
+            semantic: components["schemas"]["SideScore"] | null;
+            /**
+             * Fused
+             * @description Reciprocal rank fusion; only in hybrid mode
+             * @example 0.0328
+             */
+            fused: number | null;
+        };
+        /**
+         * SearchItem
+         * @description A product that was found.
+         */
+        SearchItem: {
+            /**
+             * Id
+             * @example B01AGPTD1U
+             */
+            id: string;
+            /**
+             * Title
+             * @example Nitrile Gloves, Box of 100
+             */
+            title: string;
+            /**
+             * Price
+             * @description In US dollars, as text to stay exact
+             * @example 19.99
+             */
+            price: string;
+            /**
+             * Image Url
+             * @description The first image
+             * @example https://example.com/gloves.jpg
+             */
+            image_url: string | null;
+            /**
+             * Average Rating
+             * @example 4.7
+             */
+            average_rating: number;
+            /**
+             * Rating Count
+             * @example 321
+             */
+            rating_count: number;
+            /** @description Only with debug=true */
+            scores: components["schemas"]["Scores"] | null;
+        };
+        /** @enum {string} */
+        SearchMode: "keyword" | "semantic" | "hybrid" | "reranked";
+        /**
+         * SearchResults
+         * @description One page of products, best first.
+         */
+        SearchResults: {
+            /** Items */
+            items: components["schemas"]["SearchItem"][];
+            /**
+             * Degraded
+             * @description One side of a hybrid search took too long, so only the other one counts
+             */
+            degraded: boolean;
+        };
+        /**
+         * SideScore
+         * @description Place of a product in one ranking.
+         */
+        SideScore: {
+            /**
+             * Rank
+             * @description 1 is the best
+             * @example 1
+             */
+            rank: number;
+            /**
+             * Score
+             * @description Only comparable within the same ranking
+             * @example 0.83
+             */
+            score: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -51,6 +183,94 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    search_search_get: {
+        parameters: {
+            query: {
+                /** @description Includes all categories below it */
+                category_id?: components["schemas"]["RowId"] | null;
+                brand_id?: components["schemas"]["RowId"] | null;
+                min_price?: components["schemas"]["PriceLimit"] | null;
+                max_price?: components["schemas"]["PriceLimit"] | null;
+                min_rating?: number | string | null;
+                /** @description What to look for */
+                q: components["schemas"]["QueryText"];
+                /** @description keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: not available yet */
+                mode?: components["schemas"]["SearchMode"];
+                /** @description Most items on a page */
+                limit?: number;
+                /** @description Items to skip; each side of the search finds at most 100 products */
+                offset?: number;
+                /** @description Add the scores of each item */
+                debug?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "limit: Input should be less than or equal to 100"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "not_implemented",
+                     *         "message": "The mode reranked is not available yet"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "search_timeout",
+                     *         "message": "The search took too long"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;

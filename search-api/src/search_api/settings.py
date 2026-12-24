@@ -1,5 +1,7 @@
 """Settings read from environment variables, or from .env in the working directory."""
 
+from pathlib import Path
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
@@ -19,6 +21,11 @@ class Settings(BaseSettings):
     postgres_db: str = "cartwise"
     # Longest time of one database statement. Zero would turn the limit off in Postgres.
     search_statement_timeout_ms: int = Field(500, gt=0)
+    # Candidates of the HNSW index; more find more of the nearest products but take longer.
+    # docs/results.md has the measurements. pgvector allows at most 1000.
+    search_ef_search: int = Field(1000, ge=1, le=1000)
+    # Where the embedding model is; a missing one is downloaded to it.
+    models_dir: Path = Path("models")
 
     @property
     def database_url(self) -> URL:

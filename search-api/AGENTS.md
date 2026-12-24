@@ -8,5 +8,5 @@
 ## Rules
 - Ranking features come from the shared feature module that training also uses; never copy feature logic.
 - Load models from models/ or S3 by setting; never train at request time.
-- Keep search p95 within the latency budget in docs/results.md; add a latency test for new endpoints.
+- Keep search p95 within the budget in the "Latency budget" section of docs/results.md; add a latency test for new endpoints.
 - Q&A answers only from retrieved reviews, cites review IDs, and respects the cache and per-shopper limits.

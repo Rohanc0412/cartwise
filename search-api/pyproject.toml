@@ -7,8 +7,11 @@ dependencies = [
     "asyncpg>=0.32.0",
     "cartwise-shared",
     "fastapi>=0.168.4",
+    "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
+    "sentence-transformers>=6.3.0",
     "sqlalchemy[asyncio]>=2.1.10",
+    "torch>=2.16.0",
     "uvicorn>=0.58.0",
 ]
 

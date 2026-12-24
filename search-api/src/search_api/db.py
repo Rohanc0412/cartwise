@@ -21,6 +21,7 @@ async def open_sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[
                 "default_transaction_read_only": "on",
                 # In milliseconds. Postgres stops a longer statement.
                 "statement_timeout": str(settings.search_statement_timeout_ms),
+                "hnsw.ef_search": str(settings.search_ef_search),
             }
         },
     )
