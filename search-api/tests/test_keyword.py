@@ -4,216 +4,35 @@
 """
 
 import asyncio
-import json
-from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import asyncpg
 import pytest
-from alembic import command
-from alembic.config import Config
-from cartwise_pipelines.ingest.load import load_catalog
-from cartwise_pipelines.ingest.tables import (
-    TABLES,
-    Manifest,
-    Row,
-    encode_row,
-    table_file,
-    write_lines,
-)
 from pydantic import ValidationError
 from search_api.db import open_sessions
-from search_api.search.keyword import KeywordHit, SearchFilters, SearchTimeout, keyword_search
+from search_api.search.keyword import keyword_search
+from search_api.search.products import Hit, SearchFilters, SearchTimeout
 from search_api.settings import Settings
-from sqlalchemy import event, make_url, text
+from search_catalog import (
+    PRODUCTS,
+    CreateDatabase,
+    FixtureProduct,
+    connect,
+    load,
+    recorded,
+    write_catalog,
+)
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
-from testcontainers.community.postgres import PostgresContainer
-
-ALEMBIC_INI = Path(__file__).parents[2] / "commerce-api" / "alembic.ini"
-
-CATEGORIES: tuple[Row, ...] = (
-    ("1", "Audio", None, "Audio"),
-    ("2", "Headsets", "1", "Audio > Headsets"),
-    ("3", "Gaming", "2", "Audio > Headsets > Gaming"),
-    ("4", "Tools", None, "Tools"),
-)
-BRANDS = {1: "Acme", 2: "Zephyr"}
-
-
-@dataclass(frozen=True)
-class FixtureProduct:
-    id: str
-    title: str
-    description: str = ""
-    features: tuple[str, ...] = ()
-    price: str = "10.00"
-    brand_id: int | None = 1
-    category_id: int = 4
-    rating: str = "4.0"
-    rating_count: int = 10
-
-    def row(self) -> Row:
-        return (
-            self.id,
-            self.title,
-            self.description,
-            json.dumps(self.features),
-            self.price,
-            None if self.brand_id is None else str(self.brand_id),
-            str(self.category_id),
-            self.rating,
-            str(self.rating_count),
-            "2024-01-01 00:00:00+00",
-        )
-
-
-PRODUCTS = (
-    FixtureProduct("H1", "Wireless Headset", price="50.00", category_id=2, rating="4.5"),
-    FixtureProduct(
-        "H2",
-        "Wireless Gaming Headset with Microphone",
-        "A wireless headset for long sessions.",
-        price="80.00",
-        brand_id=2,
-        category_id=3,
-        rating="3.5",
-        rating_count=900,
-    ),
-    FixtureProduct(
-        "H3",
-        "Headset Stand",
-        "Holds any headset, wireless or wired.",
-        price="20.00",
-        category_id=1,
-        rating="4.9",
-    ),
-    FixtureProduct("H4", "Charging Cable", "Fits a wireless headset.", price="5.00", rating="3.0"),
-    FixtureProduct("B1", "Desk Fan", brand_id=2, rating_count=1),
-    FixtureProduct("B2", "Filter", "Replacement for the Zephyr fan.", rating_count=5000),
-    FixtureProduct("F1", "Work Gloves", brand_id=None, features=("Nitrile coating", "Washable")),
-    # Equal scores: the number of ratings decides, then the id.
-    FixtureProduct("T3", "Torque Wrench", rating_count=7),
-    FixtureProduct("T2", "Torque Wrench", rating_count=7),
-    FixtureProduct("T1", "Torque Wrench", rating_count=3),
-    FixtureProduct("T4", "Torque Wrench", rating_count=8),
-)
-
-
-def write_catalog(
-    folder: Path, products: tuple[FixtureProduct, ...] = PRODUCTS, brands: dict[int, str] = BRANDS
-) -> Path:
-    """Write clean files, as the cleaning step of the pipelines does, for the real loader."""
-    folder.mkdir(parents=True)
-    rows: dict[str, tuple[Row, ...]] = {
-        "categories": CATEGORIES,
-        "brands": tuple((str(brand_id), name) for brand_id, name in brands.items()),
-        "products": tuple(product.row() for product in products),
-    }
-    counts = {
-        table.name: write_lines(
-            table_file(folder, table.name), map(encode_row, rows.get(table.name, ()))
-        )
-        for table in TABLES
-        if table.file
-    }
-    Manifest(
-        rules_version=1,
-        category="Fixtures",
-        sources={},
-        catalog_cap=100,
-        min_reviews_setting=None,
-        min_reviews=1,
-        products_by_min_reviews={},
-        rows=counts,
-    ).save(folder)
-    return folder
-
-
-type CreateDatabase = Callable[[str, Path], Settings]
-
-
-@pytest.fixture(scope="session")
-def create_database(postgres: PostgresContainer) -> CreateDatabase:
-    """Create a database with the schema of commerce-api and load the files of a folder."""
-    server = make_url(postgres.get_connection_url(driver=None))
-
-    def create(name: str, folder: Path) -> Settings:
-        async def execute() -> None:
-            connection = await asyncpg.connect(server.render_as_string(hide_password=False))
-            await connection.execute(f"CREATE DATABASE {name}")
-            await connection.close()
-
-        asyncio.run(execute())
-        settings = Settings.model_validate(
-            {
-                "postgres_host": server.host,
-                "postgres_port": server.port,
-                "postgres_user": server.username,
-                "postgres_password": server.password,
-                "postgres_db": name,
-            }
-        )
-        config = Config(ALEMBIC_INI)
-        config.attributes["url"] = settings.database_url
-        command.upgrade(config, "head")
-        asyncio.run(load(settings, folder))
-        return settings
-
-    return create
-
-
-async def load(settings: Settings, folder: Path) -> None:
-    connection = await connect(settings)
-    try:
-        await load_catalog(connection, folder)
-    finally:
-        await connection.close()
-
-
-async def connect(settings: Settings) -> asyncpg.Connection:
-    """Open a connection that can write, unlike those of search-api."""
-    url = settings.database_url.set(drivername="postgresql")
-    return await asyncpg.connect(url.render_as_string(hide_password=False))
-
-
-@pytest.fixture(scope="session")
-def catalog_settings(
-    create_database: CreateDatabase, tmp_path_factory: pytest.TempPathFactory
-) -> Settings:
-    """Settings for a database with PRODUCTS, which no test changes."""
-    return create_database("search_catalog", write_catalog(tmp_path_factory.mktemp("s") / "clean"))
-
-
-@pytest.fixture
-async def session(catalog_settings: Settings) -> AsyncIterator[AsyncSession]:
-    async with open_sessions(catalog_settings) as sessions, sessions() as session:
-        yield session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 async def ids(session: AsyncSession, query: str, **filters: Any) -> list[str]:  # noqa: ANN401
     return [
         hit.product_id for hit in await keyword_search(session, query, SearchFilters(**filters))
     ]
-
-
-@contextmanager
-def recorded(connection: AsyncConnection) -> Iterator[list[tuple[str, tuple[Any, ...]]]]:
-    """Yield a list that gets every statement sent on the connection, with its parameters."""
-    sent: list[tuple[str, tuple[Any, ...]]] = []
-
-    def record(_connection: Any, _cursor: Any, statement: str, parameters: Any, *_: Any) -> None:  # noqa: ANN401
-        sent.append((statement, tuple(parameters)))
-
-    event.listen(connection.sync_connection, "before_cursor_execute", record)
-    try:
-        yield sent
-    finally:
-        event.remove(connection.sync_connection, "before_cursor_execute", record)
 
 
 async def test_an_exact_title_ranks_first(session: AsyncSession) -> None:
@@ -381,8 +200,8 @@ def test_a_reload_keeps_the_search_vector_correct(
 ) -> None:
     settings = create_database("search_reload", write_catalog(tmp_path / "first"))
 
-    def search(query: str) -> list[KeywordHit]:
-        async def run() -> list[KeywordHit]:
+    def search(query: str) -> list[Hit]:
+        async def run() -> list[Hit]:
             async with (
                 open_sessions(settings) as sessions,
                 sessions() as session,

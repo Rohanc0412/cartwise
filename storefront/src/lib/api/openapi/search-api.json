@@ -5,6 +5,228 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search",
+        "description": "Search products by words, by meaning, or both.",
+        "operationId": "search_search_get",
+        "parameters": [
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RowId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Includes all categories below it",
+              "title": "Category Id"
+            },
+            "description": "Includes all categories below it"
+          },
+          {
+            "name": "brand_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RowId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Brand Id"
+            }
+          },
+          {
+            "name": "min_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PriceLimit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Price"
+            }
+          },
+          {
+            "name": "max_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PriceLimit"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Price"
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 5.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Rating"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/QueryText",
+              "description": "What to look for",
+              "examples": [
+                "quiet mechanical keyboard"
+              ]
+            },
+            "description": "What to look for"
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchMode",
+              "description": "keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: not available yet",
+              "default": "hybrid"
+            },
+            "description": "keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: not available yet"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Most items on a page",
+              "default": 24,
+              "title": "Limit"
+            },
+            "description": "Most items on a page"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Items to skip; each side of the search finds at most 100 products",
+              "default": 0,
+              "title": "Offset"
+            },
+            "description": "Items to skip; each side of the search finds at most 100 products"
+          },
+          {
+            "name": "debug",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Add the scores of each item",
+              "default": false,
+              "title": "Debug"
+            },
+            "description": "Add the scores of each item"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "limit: Input should be less than or equal to 100"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "not_implemented",
+                    "message": "The mode reranked is not available yet"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "search_timeout",
+                    "message": "The search took too long"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -26,6 +248,39 @@
   },
   "components": {
     "schemas": {
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable name of the error, for programs"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Explanation for people; the text may change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "description": "Body of every answer with a status of 400 or higher."
+      },
       "Health": {
         "properties": {
           "status": {
@@ -43,6 +298,214 @@
         "type": "object",
         "title": "Health",
         "description": "Answer of the health check."
+      },
+      "PriceLimit": {
+        "anyOf": [
+          {
+            "type": "number",
+            "minimum": 0.0
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "QueryText": {
+        "type": "string",
+        "maxLength": 500,
+        "minLength": 1,
+        "pattern": "^[^\\x00]*$"
+      },
+      "RowId": {
+        "type": "integer",
+        "exclusiveMaximum": 2147483648.0,
+        "minimum": 1.0
+      },
+      "Scores": {
+        "properties": {
+          "keyword": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideScore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Full-text rank of Postgres"
+          },
+          "semantic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideScore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cosine similarity"
+          },
+          "fused": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fused",
+            "description": "Reciprocal rank fusion; only in hybrid mode",
+            "examples": [
+              0.0328
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "keyword",
+          "semantic",
+          "fused"
+        ],
+        "title": "Scores",
+        "description": "Why a product is at its place; null for a side that did not run or did not find it."
+      },
+      "SearchItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "examples": [
+              "B01AGPTD1U"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Nitrile Gloves, Box of 100"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "title": "Price",
+            "description": "In US dollars, as text to stay exact",
+            "examples": [
+              "19.99"
+            ]
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url",
+            "description": "The first image",
+            "examples": [
+              "https://example.com/gloves.jpg"
+            ]
+          },
+          "average_rating": {
+            "type": "number",
+            "title": "Average Rating",
+            "examples": [
+              4.7
+            ]
+          },
+          "rating_count": {
+            "type": "integer",
+            "title": "Rating Count",
+            "examples": [
+              321
+            ]
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Scores"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with debug=true"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "price",
+          "image_url",
+          "average_rating",
+          "rating_count",
+          "scores"
+        ],
+        "title": "SearchItem",
+        "description": "A product that was found."
+      },
+      "SearchMode": {
+        "type": "string",
+        "enum": [
+          "keyword",
+          "semantic",
+          "hybrid",
+          "reranked"
+        ]
+      },
+      "SearchResults": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "description": "One side of a hybrid search took too long, so only the other one counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "degraded"
+        ],
+        "title": "SearchResults",
+        "description": "One page of products, best first."
+      },
+      "SideScore": {
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank",
+            "description": "1 is the best",
+            "examples": [
+              1
+            ]
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "Only comparable within the same ranking",
+            "examples": [
+              0.83
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "rank",
+          "score"
+        ],
+        "title": "SideScore",
+        "description": "Place of a product in one ranking."
       }
     }
   }
