@@ -8,8 +8,8 @@ const STARS = [1, 2, 3, 4, 5];
 type RatingStarsProps = {
   /** From 0 to 5. */
   value: number;
-  /** How many ratings the value is the average of. */
-  count: number;
+  /** How many ratings the value is the average of. Leave it out for the stars of one review. */
+  count?: number;
   size?: "sm" | "md";
   className?: string;
 };
@@ -22,7 +22,11 @@ export function RatingStars({ value, count: ratings, size = "sm", className }: R
 
   // The label has the exact value; the stars show the nearest half.
   const filled = Math.round(value * 2) / 2;
-  const label = `Rated ${value} out of 5 from ${count.format(ratings)} ${ratings === 1 ? "rating" : "ratings"}`;
+  const source =
+    ratings === undefined
+      ? ""
+      : ` from ${count.format(ratings)} ${ratings === 1 ? "rating" : "ratings"}`;
+  const label = `Rated ${value} out of 5${source}`;
   const star = cn("shrink-0", size === "sm" ? "size-3.5" : "size-5");
 
   return (
@@ -44,9 +48,11 @@ export function RatingStars({ value, count: ratings, size = "sm", className }: R
           );
         })}
       </span>
-      <span className={cn("text-muted-foreground tabular-nums", textSize)}>
-        {count.format(ratings)}
-      </span>
+      {ratings !== undefined && (
+        <span className={cn("text-muted-foreground tabular-nums", textSize)}>
+          {count.format(ratings)}
+        </span>
+      )}
     </div>
   );
 }

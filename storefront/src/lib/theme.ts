@@ -33,6 +33,16 @@ export function setTheme(theme: Theme) {
   apply(theme);
 }
 
+/** Does the same as `themeScript`, for a page that has lost its theme. */
+export function applySavedTheme() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "light" || saved === "dark") apply(saved);
+  } catch {
+    // Storage can be blocked; the page then follows the system.
+  }
+}
+
 /** Follow changes made on this page and in other tabs. */
 export function subscribeToTheme(listener: () => void) {
   const onStorage = (event: StorageEvent) => {

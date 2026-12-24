@@ -37,3 +37,10 @@ test("a product without ratings says so instead of showing zero stars", () => {
   expect(html).toContain("No ratings yet");
   expect(stars).toBe("");
 });
+
+test("the stars of one review have no count", () => {
+  const html = renderToStaticMarkup(<RatingStars value={4} />);
+
+  expect(html).toContain('aria-label="Rated 4 out of 5"');
+  expect(html.replace(/<[^>]+>/g, "")).toBe("");
+});

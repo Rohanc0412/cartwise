@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 
 import type { ProductCard } from "@/components/product-card";
+import type { components } from "@/lib/api/commerce-api";
 
 type Card = Pick<ComponentProps<typeof ProductCard>, "product" | "compareAt" | "data-show">;
 
@@ -97,5 +98,27 @@ export const PRODUCTS: (Card & { state: string })[] = [
       average_rating: 0,
       rating_count: 0,
     },
+  },
+];
+
+/** Invented reviews: one short, one long enough to start folded. */
+export const REVIEWS: components["schemas"]["Review"][] = [
+  {
+    id: 1,
+    rating: 5,
+    title: "Holds up well",
+    text: "Two months in the workshop and it still closes like new.",
+    timestamp: "2023-03-14T09:30:00Z",
+    helpful_votes: 12,
+    verified_purchase: true,
+  },
+  {
+    id: 2,
+    rating: 3,
+    title: "Good box, weak tray",
+    text: "The steel is thick and the latches close firmly. The tray bends when it is full of sockets. ".repeat(8),
+    timestamp: "2022-11-02T16:05:00Z",
+    helpful_votes: 1,
+    verified_purchase: false,
   },
 ];

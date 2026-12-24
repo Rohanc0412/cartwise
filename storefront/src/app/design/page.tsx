@@ -3,11 +3,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { Breadcrumb } from "@/components/breadcrumb";
+import { CategoryTile, CategoryTileSkeleton } from "@/components/category-tile";
 import { EmptyState } from "@/components/empty-state";
 import { Field } from "@/components/field";
+import { PhotoGallery } from "@/components/photo-gallery";
 import { Price } from "@/components/price";
 import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
+import { RatingHistogram } from "@/components/rating-histogram";
 import { RatingStars } from "@/components/rating-stars";
+import { ReviewCard, ReviewCardSkeleton } from "@/components/review-card";
+import { StockStatus } from "@/components/stock-status";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,15 +26,19 @@ import {
   DialogDemo,
   ErrorStateDemo,
   LoadingButtonDemo,
+  LoadMoreDemo,
+  OptionSelectDemo,
+  PopoverDemo,
+  QuantityDemo,
   RetryingStateDemo,
   SheetDemo,
   SortSelect,
   ToastDemo,
 } from "./demos";
-import { PRODUCTS } from "./products";
+import { PRODUCTS, REVIEWS } from "./products";
 
 export const metadata: Metadata = {
-  title: "Design system – Cartwise",
+  title: "Design system",
   robots: { index: false },
 };
 
@@ -44,8 +54,16 @@ const SECTIONS = [
   "Price",
   "Rating stars",
   "Product card",
+  "Category tile",
+  "Breadcrumb",
+  "Photo gallery",
+  "Stock status",
+  "Quantity",
+  "Reviews",
+  "Load more",
   "Skeleton",
   "Toast",
+  "Popover",
   "Sheet",
   "Dialog",
   "Empty state",
@@ -344,6 +362,9 @@ export default function DesignPage() {
               {(control) => <SortSelect {...control} disabled initial="popularity" />}
             </Field>
           </div>
+          <State name="label in front, above a list">
+            <OptionSelectDemo />
+          </State>
         </Section>
 
         <Section title="Checkbox" note="The label is part of the target, so it is easy to hit.">
@@ -446,6 +467,96 @@ export default function DesignPage() {
         </Section>
 
         <Section
+          title="Category tile"
+          note="The photo of a product stands for the category. The whole tile is one link."
+        >
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-6">
+            <CategoryTile
+              name="Packing Supplies"
+              productCount={1926}
+              href="#category-tile"
+              imageUrl="/design/tape.svg"
+            />
+            <CategoryTile name="Raw Materials" productCount={1} href="#category-tile" imageUrl={null} />
+            <CategoryTileSkeleton />
+          </div>
+        </Section>
+
+        <Section title="Breadcrumb" note="From the top category down. The current page is no link.">
+          <Breadcrumb
+            items={[
+              { label: "Home", href: "/" },
+              { label: "Industrial Hardware", href: "#breadcrumb" },
+              { label: "Hinges" },
+            ]}
+          />
+        </Section>
+
+        <Section
+          title="Photo gallery"
+          note="Click a small photo, or move between them with the arrow keys."
+        >
+          <div className="grid gap-6 sm:grid-cols-2">
+            <State name="several photos, the last one broken">
+              <div className="w-full">
+                <PhotoGallery
+                  title="Steel Toolbox"
+                  images={[
+                    "/design/toolbox.svg",
+                    "/design/level.svg",
+                    "/design/bottle.svg",
+                    "/design/missing.svg",
+                  ]}
+                />
+              </div>
+            </State>
+            <State name="no photo">
+              <div className="w-full">
+                <PhotoGallery title="Steel Wool" images={[]} />
+              </div>
+            </State>
+          </div>
+        </Section>
+
+        <Section title="Stock status" note="An icon and words, so it never depends on color alone.">
+          <div className="flex flex-wrap gap-x-8 gap-y-3">
+            <StockStatus status="in_stock" />
+            <StockStatus status="low_stock" />
+            <StockStatus status="sold_out" />
+          </div>
+        </Section>
+
+        <Section title="Quantity" note="Buttons, typing and the arrow keys all work.">
+          <div className="flex flex-wrap gap-8">
+            <State name="live, up to 5">
+              <QuantityDemo />
+            </State>
+            <State name="disabled">
+              <QuantityDemo disabled />
+            </State>
+          </div>
+        </Section>
+
+        <Section
+          title="Reviews"
+          note="Bars in ink, like the stars. Long reviews start folded."
+        >
+          <div className="max-w-sm">
+            <RatingHistogram stars={{ "5": 1240, "4": 310, "3": 96, "2": 1, "1": 0 }} />
+          </div>
+          <div className="grid gap-8 sm:grid-cols-2">
+            {REVIEWS.map((review) => (
+              <ReviewCard key={review.id} review={review} />
+            ))}
+            <ReviewCardSkeleton />
+          </div>
+        </Section>
+
+        <Section title="Load more" note="Says how much of a long list is on the page.">
+          <LoadMoreDemo />
+        </Section>
+
+        <Section
           title="Skeleton"
           note="Same size as what it stands for. There are no spinners in the store."
         >
@@ -473,6 +584,10 @@ export default function DesignPage() {
 
         <Section title="Toast" note="Confirms something that already happened, and offers a way back.">
           <ToastDemo />
+        </Section>
+
+        <Section title="Popover" note="Choices that belong to a button, like the category menu.">
+          <PopoverDemo />
         </Section>
 
         <Section

@@ -5,7 +5,10 @@
 import { type ComponentProps, useState } from "react";
 
 import { ErrorState } from "@/components/error-state";
+import { LoadMore } from "@/components/load-more";
+import { OptionSelect } from "@/components/option-select";
 import { Price } from "@/components/price";
+import { QuantityStepper } from "@/components/quantity-stepper";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -206,4 +210,49 @@ export function ErrorStateDemo() {
 
 export function RetryingStateDemo() {
   return <ErrorState title="Products didn't load" retrying onRetry={() => {}} />;
+}
+
+export function OptionSelectDemo() {
+  const [sort, setSort] = useState<keyof typeof SORTS>("rating");
+  return <OptionSelect label="Order" value={sort} options={SORTS} onValueChange={setSort} />;
+}
+
+export function QuantityDemo({ disabled }: { disabled?: boolean }) {
+  const [quantity, setQuantity] = useState(1);
+  return (
+    <QuantityStepper value={quantity} onValueChange={setQuantity} max={5} disabled={disabled} />
+  );
+}
+
+export function PopoverDemo() {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" className="self-start">
+          Open popover
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Example" className="w-72">
+        <p className="text-sm">It closes with Escape or a click outside.</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function LoadMoreDemo() {
+  const [shown, setShown] = useState(24);
+  const [loading, setLoading] = useState(false);
+  const query = {
+    hasNextPage: shown < 72,
+    isFetchingNextPage: loading,
+    isFetchNextPageError: false,
+    fetchNextPage: () => {
+      setLoading(true);
+      setTimeout(() => {
+        setLoading(false);
+        setShown(shown + 24);
+      }, 1000);
+    },
+  };
+  return <LoadMore query={query} shown={shown} total={72} noun="products" />;
 }

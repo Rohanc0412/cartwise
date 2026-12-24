@@ -44,6 +44,7 @@ All colors are OKLCH variables with `light-dark(light, dark)`, so both themes ar
 - **Lines and space instead of boxes.** Product cards have no frame; the photo mat is the edge.
 - **Price directly under the photo**, so prices line up in a row however long the titles are.
 - **Small corners** (4 px controls, 8 px dialogs): precise rather than playful.
+- **Long texts start folded** after six lines, so what follows them stays in reach.
 - **Shadows only on things that float**: menus, dialogs, sheets, toasts.
 
 ## Motion

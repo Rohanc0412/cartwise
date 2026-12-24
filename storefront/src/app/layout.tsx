@@ -19,7 +19,7 @@ const hepta = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Cartwise",
+  title: { default: "Cartwise", template: "%s – Cartwise" },
   description: "Online store with search and recommendations",
 };
 
