@@ -1,26 +1,187 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* The reasons for these values are in docs/ui/design-brief.md. */
+
+/* Each token holds its light and its dark value; color-scheme picks one. Without data-theme the
+   system decides. The [data-theme] selector lets one part of a page show the other theme. */
+:root,
+[data-theme] {
+  --background: light-dark(oklch(0.985 0.003 85), oklch(0.185 0.005 75));
+  --foreground: light-dark(oklch(0.23 0.008 75), oklch(0.94 0.005 85));
+  --card: light-dark(oklch(1 0 0), oklch(0.22 0.006 75));
+  --card-foreground: var(--foreground);
+  --popover: light-dark(oklch(1 0 0), oklch(0.25 0.007 75));
+  --popover-foreground: var(--foreground);
+  --muted: light-dark(oklch(0.95 0.004 85), oklch(0.27 0.007 75));
+  --muted-foreground: light-dark(oklch(0.47 0.01 75), oklch(0.74 0.01 80));
+  --border: light-dark(oklch(0.89 0.006 85), oklch(0.33 0.008 75));
+  /* Edges of controls: at least 3:1 against the page. */
+  --input: light-dark(oklch(0.6 0.01 75), oklch(0.56 0.01 75));
+
+  /* The brand accent: blueprint blue. */
+  --primary: light-dark(oklch(0.42 0.12 255), oklch(0.78 0.09 250));
+  --primary-hover: light-dark(oklch(0.35 0.11 255), oklch(0.84 0.07 250));
+  --primary-foreground: light-dark(oklch(0.985 0.003 85), oklch(0.2 0.03 255));
+  /* Darker than muted in the light theme, so the shape of a button stands out from the page. */
+  --secondary: light-dark(oklch(0.9 0.006 85), oklch(0.27 0.007 75));
+  --secondary-hover: light-dark(oklch(0.84 0.008 85), oklch(0.33 0.008 75));
+  --secondary-foreground: var(--foreground);
+  /* Highlighted options and hovered controls: visible on a popover too. */
+  --accent: light-dark(oklch(0.94 0.004 85), oklch(0.34 0.008 75));
+  --accent-foreground: var(--foreground);
+  --ring: var(--primary);
+
+  --success: light-dark(oklch(0.45 0.1 152), oklch(0.8 0.12 152));
+  --success-soft: light-dark(oklch(0.95 0.03 152), oklch(0.29 0.04 152));
+  --warning: light-dark(oklch(0.47 0.1 70), oklch(0.84 0.12 80));
+  --warning-soft: light-dark(oklch(0.95 0.045 85), oklch(0.3 0.045 75));
+  --destructive: light-dark(oklch(0.48 0.17 18), oklch(0.77 0.12 18));
+  --destructive-hover: light-dark(oklch(0.41 0.15 18), oklch(0.83 0.09 18));
+  --destructive-soft: light-dark(oklch(0.95 0.025 18), oklch(0.29 0.055 18));
+  --destructive-foreground: light-dark(oklch(0.985 0.003 85), oklch(0.2 0.04 18));
+
+  /* The only loud colors: sale prices and stock bars. */
+  --sale: light-dark(oklch(0.55 0.205 35), oklch(0.75 0.17 42));
+  --sale-foreground: light-dark(oklch(1 0 0), oklch(0.2 0.04 40));
+  --stock: light-dark(oklch(0.74 0.17 62), oklch(0.8 0.16 68));
+
+  /* Behind product photos. Light in both themes, because the photos have white backgrounds. */
+  --mat: light-dark(oklch(0.955 0.004 85), oklch(0.87 0.006 85));
+  --mat-foreground: oklch(0.45 0.01 75);
+}
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.205 0 0);
+  color-scheme: light dark;
 }
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Our components use tokens instead of dark:. This makes dark: follow the toggle in code that
+   shadcn generates. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
+/* data-show lets /design hold a component in a state that normally needs a pointer or keyboard. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:is(:hover, [data-show="hover"]) {
+      @slot;
+    }
+  }
+}
+@custom-variant focus-visible (&:is(:focus-visible, [data-show="focus"]));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-sale: var(--sale);
+  --color-sale-foreground: var(--sale-foreground);
+  --color-stock: var(--stock);
+  --color-mat: var(--mat);
+  --color-mat-foreground: var(--mat-foreground);
+
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-display: var(--font-hepta), Georgia, serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.946 0 0);
+@theme {
+  /* 4 px: every spacing utility is a multiple of it. */
+  --spacing: 0.25rem;
+  /* 1280 px */
+  --container-page: 80rem;
+
+  --radius-sm: 0.125rem;
+  --radius-md: 0.25rem;
+  --radius-lg: 0.5rem;
+
+  --aspect-product: 1 / 1;
+  --aspect-category: 4 / 3;
+  --aspect-banner: 21 / 9;
+
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: var(--ease-out);
+
+  --animate-loading-bar: loading-bar 1.2s ease-in-out infinite;
+
+  @keyframes loading-bar {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), sans-serif;
+@utility focus-ring {
+  @apply outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground;
+  }
+
+  h1,
+  h2 {
+    @apply font-display text-balance;
+  }
+}
+
+/* Outside the layers and !important, so it also stops the animations of libraries. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
 }

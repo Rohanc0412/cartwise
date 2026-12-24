@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="1000" viewBox="0 0 400 1000">
+  <rect width="400" height="1000" fill="oklch(0.97 0.012 155)"/>
+  <rect x="150" y="80" width="100" height="130" rx="12" fill="oklch(0.38 0.02 160)"/>
+  <path d="M155 210h90v50c60 25 85 70 85 130v490a40 40 0 0 1-40 40H110a40 40 0 0 1-40-40V390c0-60 25-105 85-130z" fill="oklch(0.62 0.06 155)"/>
+  <rect x="70" y="480" width="260" height="260" fill="oklch(0.95 0.01 155)"/>
+  <path d="M110 550h180M110 600h180M110 650h110" stroke="oklch(0.62 0.06 155)" stroke-width="16"/>
+</svg>

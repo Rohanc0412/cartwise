@@ -1,0 +1,209 @@
+"use client";
+
+// The parts of /design that need a click handler or state.
+
+import { type ComponentProps, useState } from "react";
+
+import { ErrorState } from "@/components/error-state";
+import { Price } from "@/components/price";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { toast } from "@/components/ui/toast";
+
+const SORTS = {
+  popularity: "Most popular",
+  rating: "Highest rated",
+  price_asc: "Low to high",
+  price_desc: "High to low",
+};
+
+/** Passes the label of the value to SelectValue: Radix alone shows it only after React starts. */
+export function SortSelect({
+  initial,
+  disabled,
+  ...control
+}: { initial?: keyof typeof SORTS; disabled?: boolean } & ComponentProps<typeof SelectTrigger>) {
+  const [sort, setSort] = useState<keyof typeof SORTS | "">(initial ?? "");
+  return (
+    <Select value={sort} onValueChange={(value) => setSort(value as keyof typeof SORTS)} disabled={disabled}>
+      <SelectTrigger {...control}>
+        <SelectValue placeholder="Choose an order">{sort && SORTS[sort]}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="popularity">{SORTS.popularity}</SelectItem>
+        <SelectItem value="rating">{SORTS.rating}</SelectItem>
+        <SelectGroup>
+          <SelectLabel>Price</SelectLabel>
+          <SelectItem value="price_asc">{SORTS.price_asc}</SelectItem>
+          <SelectItem value="price_desc">{SORTS.price_desc}</SelectItem>
+        </SelectGroup>
+        <SelectItem value="newest" disabled>
+          Newest (not available)
+        </SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function LoadingButtonDemo() {
+  const [loading, setLoading] = useState(false);
+  return (
+    <Button
+      loading={loading}
+      onClick={() => {
+        setLoading(true);
+        setTimeout(() => setLoading(false), 2000);
+      }}
+    >
+      Press to load
+    </Button>
+  );
+}
+
+export function ToastDemo() {
+  return (
+    <div className="flex flex-wrap gap-3">
+      <Button variant="outline" onClick={() => toast("Your list was saved")}>
+        Neutral
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() =>
+          toast.success("Added to cart", {
+            description: "Digital Caliper, 0–6 in",
+            action: { label: "Undo", onClick: () => toast("Removed from cart") },
+          })
+        }
+      >
+        Success with action
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => toast.info("Prices include sales tax for your state")}
+      >
+        Info
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => toast.warning("Only 3 left, so we lowered the quantity to 3")}
+      >
+        Warning
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() =>
+          toast.error("The cart didn't update", { description: "Check your connection and try again." })
+        }
+      >
+        Error
+      </Button>
+    </div>
+  );
+}
+
+const SHEETS = [
+  { side: "right", label: "Right" },
+  { side: "left", label: "Left" },
+  { side: "bottom", label: "Bottom" },
+] as const;
+
+export function SheetDemo() {
+  return (
+    <div className="flex flex-wrap gap-3">
+      {SHEETS.map(({ side, label }) => (
+        <Sheet key={side}>
+          <SheetTrigger asChild>
+            <Button variant="outline">{label}</Button>
+          </SheetTrigger>
+          <SheetContent side={side}>
+            <SheetHeader>
+              <SheetTitle>Your cart</SheetTitle>
+              <SheetDescription>1 item, held for 15 minutes</SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <div className="flex items-baseline justify-between gap-4 border-y py-4">
+                <p className="text-sm">Digital Caliper, 0–6 in</p>
+                <Price amount="10.59" size="sm" />
+              </div>
+            </SheetBody>
+            <SheetFooter>
+              <Button size="lg">Check out</Button>
+            </SheetFooter>
+          </SheetContent>
+        </Sheet>
+      ))}
+    </div>
+  );
+}
+
+export function DialogDemo() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="self-start">Open dialog</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Empty your cart?</DialogTitle>
+          <DialogDescription>
+            This removes all 4 items. You can&apos;t undo it.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">Keep items</Button>
+          </DialogClose>
+          <DialogClose asChild>
+            <Button variant="destructive">Empty cart</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ErrorStateDemo() {
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <ErrorState
+      title="Products didn't load"
+      retrying={retrying}
+      onRetry={() => {
+        setRetrying(true);
+        setTimeout(() => setRetrying(false), 2000);
+      }}
+    />
+  );
+}
+
+export function RetryingStateDemo() {
+  return <ErrorState title="Products didn't load" retrying onRetry={() => {}} />;
+}

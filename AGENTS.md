@@ -19,6 +19,7 @@ Each folder has its own AGENTS.md with its rules.
 
 ## Done
 - `make check` and the step's Verify commands pass; paste the real output.
+- Run `make check` as one plain command (no -j) before reporting; paste its output.
 - New behavior has tests; bug fixes start with a failing test.
 - Summary: files changed, decisions made, anything not done.
 - Keep HANDOFF.md (gitignored) current as you work: step ID, done, left, decisions, next command.

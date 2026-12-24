@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+  <rect width="800" height="800" fill="oklch(0.97 0.012 75)"/>
+  <path d="M400 640h290v-46H560z" fill="oklch(0.62 0.07 70)"/>
+  <circle cx="400" cy="400" r="240" fill="oklch(0.72 0.08 75)"/>
+  <circle cx="400" cy="400" r="190" fill="none" stroke="oklch(0.66 0.08 72)" stroke-width="6"/>
+  <circle cx="400" cy="400" r="140" fill="oklch(0.86 0.03 80)"/>
+  <circle cx="400" cy="400" r="116" fill="oklch(0.97 0.012 75)"/>
+</svg>
