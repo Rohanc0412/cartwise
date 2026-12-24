@@ -12,14 +12,15 @@ NPM := cd "$$PWD" && npm --prefix storefront
 .DEFAULT_GOAL := help
 .PHONY: help setup check lint typecheck test test-commerce test-search test-pipelines dev sql migrate \
 	infra-up infra-down infra-reset infra-logs ingest-download ingest-profile ingest-load \
-	ingest-sample ingest-build-sample gen-client check-client
+	ingest-sample ingest-build-sample gen-client check-client test-e2e ui-shots
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
 
-setup: ## Install the locked Python and npm dependencies
+setup: ## Install the locked Python and npm dependencies and the test browser
 	uv sync
 	$(NPM) ci
+	$(NPM) exec -- playwright install chromium
 
 check: lint check-client typecheck test ## Run lint, type checks and tests for everything
 
@@ -48,6 +49,15 @@ test-search: ## Run the search-api tests; ARGS goes to pytest
 
 test-pipelines: ## Run the pipelines tests; ARGS goes to pytest
 	uv run pytest pipelines $(ARGS)
+
+test-e2e: ## Run the browser tests; ARGS goes to Playwright, for example: ARGS=design.spec.ts
+	$(NPM) run test:e2e -- $(ARGS)
+
+# Without the second variable, Git Bash turns /design into a Windows path for npm.
+ui-shots: export ROUTE := $(ROUTE)
+ui-shots: export MSYS2_ENV_CONV_EXCL := ROUTE
+ui-shots: ## Save screenshots of a route in 3 widths and 2 themes, for example: ROUTE=/design
+	$(NPM) run ui-shots
 
 dev: ## Run both APIs and the storefront with live reload; Ctrl+C stops all
 	uv run python scripts/dev.py
