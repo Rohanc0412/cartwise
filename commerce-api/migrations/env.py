@@ -12,7 +12,12 @@ from sqlalchemy.pool import NullPool
 
 
 def run(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=Base.metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=Base.metadata,
+        # Migration 0005 leaves its transaction; this way that commits no other migration.
+        transaction_per_migration=True,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

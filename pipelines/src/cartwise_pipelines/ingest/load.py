@@ -1,7 +1,8 @@
 """Load the clean files into Postgres, or with --sample the small catalog that is in git.
 
 Everything happens in one transaction. Afterwards the tables hold exactly the rows of the files,
-so a second run changes nothing. Only the stock of products that already exist is left alone.
+so a second run changes nothing. Products that already exist keep their stock and their embedding;
+when the text behind an embedding changed, its hash is cleared, so that make index replaces it.
 """
 
 import argparse
@@ -17,6 +18,8 @@ from pathlib import Path
 import asyncpg
 from zstandard import ZstdError
 
+from cartwise_pipelines.db import connect
+from cartwise_pipelines.embeddings.text import EMBEDDING_INPUTS
 from cartwise_pipelines.ingest.files import CategoryFiles
 from cartwise_pipelines.ingest.tables import (
     TABLES,
@@ -28,7 +31,7 @@ from cartwise_pipelines.ingest.tables import (
     table_file,
 )
 from cartwise_pipelines.logs import configure_logging
-from cartwise_pipelines.settings import DatabaseSettings, Settings
+from cartwise_pipelines.settings import Settings
 
 logger = logging.getLogger("ingest.load")
 
@@ -36,6 +39,19 @@ BATCH_ROWS = 100_000
 STOCK_SEED = 20261223
 MAX_STOCK = 200
 SOLD_OUT_SHARE = 0.05
+
+REMEMBER_EMBEDDED = f"""
+CREATE TEMP TABLE embedded ON COMMIT DROP AS
+SELECT id, title, brand, features FROM ({EMBEDDING_INPUTS}) i WHERE embedding_hash IS NOT NULL
+"""  # noqa: S608
+
+# Compares the text itself, because a source with more brands gives other ids to the same brands.
+CLEAR_CHANGED = f"""
+UPDATE products p SET embedding_hash = NULL
+FROM embedded old JOIN ({EMBEDDING_INPUTS}) new USING (id)
+WHERE p.id = old.id
+    AND (old.title, old.brand, old.features) IS DISTINCT FROM (new.title, new.brand, new.features)
+"""  # noqa: S608
 
 
 def starting_stock(product_id: str) -> int:
@@ -70,6 +86,7 @@ async def load_catalog(
                 f"nothing loaded: the database holds {products:,} products and the sample only"
                 f" {manifest.rows['products']:,}. To replace them, run make ingest-sample FORCE=1"
             )
+        await connection.execute(REMEMBER_EMBEDDED)
         for table in TABLES:
             file = table_file(folder, table.name)
             lines = read_lines(file) if table.file else _stock_lines(folder)
@@ -80,6 +97,7 @@ async def load_catalog(
             logger.info("loaded", extra={"table": table.name})
         for table in reversed(TABLES):
             await connection.execute(_delete_missing(table))
+        await connection.execute(CLEAR_CHANGED)
     counts = {}
     for table in TABLES:
         await connection.execute(f"ANALYZE {table.name}")
@@ -141,18 +159,8 @@ def _stock_lines(folder: Path) -> Iterator[bytes]:
 
 
 async def _load(folder: Path, *, keep_bigger: bool) -> dict[str, int]:
-    settings = DatabaseSettings()
-    connection = await asyncpg.connect(
-        host=settings.postgres_host,
-        port=settings.postgres_port,
-        user=settings.postgres_user,
-        password=settings.postgres_password.get_secret_value(),
-        database=settings.postgres_db,
-    )
-    try:
+    async with connect() as connection:
         return await load_catalog(connection, folder, keep_bigger=keep_bigger)
-    finally:
-        await connection.close()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -172,7 +180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             folder = settings.ingest_clean_dir / CategoryFiles(Path(), category).folder.name
         logger.info("loading", extra={"folder": str(folder), "stock_seed": STOCK_SEED})
         counts = asyncio.run(_load(folder, keep_bigger=args.sample and not args.force))
-    except asyncpg.UndefinedTableError as error:
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError) as error:
         logger.error(f"{error}; run make migrate first")
         return 1
     except (OSError, ValueError, ZstdError, asyncpg.PostgresError) as error:

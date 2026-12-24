@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "E-commerce store with hybrid search, recommendations and reliable checkout"
 requires-python = "==3.12.*"
 # The root depends on every member, so a plain `uv run` installs them all.
-dependencies = ["commerce-api", "search-api", "pipelines"]
+dependencies = ["commerce-api", "search-api", "pipelines", "cartwise-shared"]
 
 [dependency-groups]
 dev = [
@@ -15,15 +15,25 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",
     "testcontainers>=4.15.0",
+    "types-tqdm>=4.70.0.20261217",
 ]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["commerce-api", "search-api", "pipelines"]
+members = ["commerce-api", "search-api", "pipelines", "shared"]
+
+# The default torch of Linux contains CUDA; this index has only CPU builds. Explicit: only packages
+# that name it in [tool.uv.sources] come from it.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+cartwise-shared = { workspace = true }
 commerce-api = { workspace = true }
 search-api = { workspace = true }
 pipelines = { workspace = true }

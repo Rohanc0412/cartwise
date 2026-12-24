@@ -14,7 +14,8 @@ NPM := cd "$$PWD" && npm --prefix storefront
 .PHONY: help setup check lint lint-python lint-storefront typecheck typecheck-python \
 	typecheck-storefront test test-python test-storefront test-images test-commerce test-search \
 	test-pipelines build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
-	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample gen-client check-client test-e2e ui-shots
+	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample \
+	index embeddings-sanity gen-client check-client test-e2e ui-shots
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -42,6 +43,7 @@ typecheck-python: ## Check types with mypy --strict
 	uv run mypy --strict commerce-api
 	uv run mypy --strict search-api
 	uv run mypy --strict pipelines
+	uv run mypy --strict shared
 	uv run mypy --strict scripts conftest.py
 
 typecheck-storefront: ## Check types with tsc
@@ -141,3 +143,9 @@ ingest-sample: ## Load the 5,000-product sample from git; FORCE=1 lets it replac
 
 ingest-build-sample: ## Write the sample again from the clean files of ingest-load
 	uv run python -m cartwise_pipelines.ingest.sample
+
+index: ## Embed the products whose text or model changed; run it again to finish a stopped run
+	uv run python -m cartwise_pipelines.embeddings.embed_products
+
+embeddings-sanity: ## Print the nearest neighbors of 5 random products, to judge by eye
+	uv run python -m cartwise_pipelines.embeddings.sanity
