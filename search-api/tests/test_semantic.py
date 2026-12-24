@@ -251,15 +251,16 @@ async def test_a_narrow_filter_returns_all_its_matches(crowded_settings: Setting
     assert set(found) == SMALL_CATEGORY_IDS
 
 
-@pytest.mark.parametrize(("iterative_scan", "complete"), [("relaxed_order", True), ("off", False)])
+@pytest.mark.parametrize(("iterative_scan", "enough"), [("relaxed_order", True), ("off", False)])
 async def test_the_index_scan_goes_on_until_the_filter_has_all_matches(
     crowded_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     iterative_scan: str,
     *,
-    complete: bool,
+    enough: bool,
 ) -> None:
-    """Force the index, which broad filters use; without the iterative scan it loses matches."""
+    """Force the index, which broad filters use. A scan that ends early, here because it is not
+    iterative, is followed by an exact search, so a filter never loses all its matches."""
     assert semantic.SCAN_SETTINGS["hnsw.iterative_scan"] == "relaxed_order"
     monkeypatch.setitem(semantic.SCAN_SETTINGS, "hnsw.iterative_scan", iterative_scan)
     monkeypatch.setattr(semantic, "EXACT_LIMIT", 0)
@@ -269,8 +270,14 @@ async def test_the_index_scan_goes_on_until_the_filter_has_all_matches(
         await session.execute(text("SET LOCAL enable_seqscan = off"))
         await session.execute(text("SET LOCAL enable_sort = off"))
         with recorded(await session.connection()) as sent:
-            found = await ids(session, "headset", category_id=SMALL_CATEGORY)
-        statement, parameters = sent[-1]
+            hits = await semantic_search(
+                session,
+                fake_embedding("headset"),
+                SearchFilters(category_id=SMALL_CATEGORY),
+                limit=len(SMALL_CATEGORY_IDS),
+            )
+        searches = [sent_ for sent_ in sent if "ORDER BY" in sent_[0] and "matches" not in sent_[0]]
+        statement, parameters = searches[0]
         connection = await session.connection()
         plan = "\n".join(
             row[0]
@@ -280,7 +287,8 @@ async def test_the_index_scan_goes_on_until_the_filter_has_all_matches(
         )
 
     assert "Index Scan using ix_products_embedding" in plan, plan
-    assert (set(found) == SMALL_CATEGORY_IDS) is complete
+    assert len(searches) == (1 if enough else 2)
+    assert {hit.product_id for hit in hits} == SMALL_CATEGORY_IDS
 
 
 # The model

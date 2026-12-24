@@ -127,6 +127,10 @@ How it was measured:
 - A one-off script. The queries are 1 to 3 words from the start of titles in the order of the md5 of
   the product id, with 20 other requests first as a warm-up.
 
+Since W2.4, `/search` takes 500 products per side instead of 100, and searches again for each facet
+with an active filter. So these times no longer describe `/search`; the section "Latency budget" has
+the current ones.
+
 ### Recall of the vector index
 
 `hnsw.ef_search` is the number of candidates that the index keeps; the setting is
@@ -167,3 +171,62 @@ the 100 occurs twice). Postgres is warm.
 - With an excluded word (100 other queries, each with `-steel`), p50 is 67.7 ms and p95 88.3 ms.
 - Broad queries such as `nitrile or -steel` are not among these queries. They can take about 510 ms,
   because the keyword side runs into its time limit.
+
+### With facets, and autocomplete (W2.4)
+
+**`GET /autocomplete`: p95 under 50 ms on the full catalog with no cache.** The budget of 150 ms for
+`/search` also holds with active filters.
+
+Measured on 2026-12-24 on the full catalog with 104,853 products, on the same laptop:
+`X-Response-Time-Ms`, one request at a time, after a warm-up of 25 to 30 other requests. No query was
+in the Redis cache or in the cache of the model, except in the row that says so.
+
+| Requests | Number | p50 | p95 | Slowest | Within the budget |
+| --- | --- | --- | --- | --- | --- |
+| `/search`, hybrid, no filter | 100 | 52.5 ms | 62.7 ms | 102.2 ms | yes |
+| the same again, facets and embedding cached | 100 | 30.4 ms | 38.7 ms | 81.3 ms | yes |
+| hybrid, `max_price=24.99` | 100 | 59.2 ms | 96.9 ms | 170.8 ms | yes |
+| hybrid, `category_id=8` | 100 | 60.3 ms | 80.1 ms | 184.2 ms | yes |
+| hybrid, category, price and rating | 100 | 77.1 ms | 96.4 ms | 227.1 ms | yes |
+| hybrid, all four filters | 100 | 85.2 ms | 96.2 ms | 209.5 ms | yes |
+| hybrid with an excluded word (`-steel`) | 100 | 81.3 ms | 107.9 ms | 172.7 ms | yes |
+| `mode=keyword` | 100 | 14.7 ms | 45.2 ms | 202.3 ms | |
+| `mode=semantic` | 100 | 50.8 ms | 58.0 ms | 173.4 ms | |
+| `/autocomplete`, all queries | 549 | 21.6 ms | 40.1 ms | 135.6 ms | yes |
+| of which 2 or 3 characters | 121 | 12.6 ms | 23.4 ms | 62.7 ms | |
+| 4 to 25 characters from the start of a title | 150 | 26.9 ms | 42.6 ms | 58.7 ms | |
+| start of a brand or category | 115 | 20.9 ms | 34.1 ms | 64.6 ms | |
+| start of a later word of a title | 83 | 20.4 ms | 35.8 ms | 53.2 ms | |
+| start of a title with one letter missing | 80 | 24.9 ms | 40.1 ms | 135.6 ms | |
+
+- In three more runs, where requests with different filters took turns (60 each per run), the p95 was
+  66.5 to 132.3 ms without filters, 70.1 to 125.8 ms with one, 95.9 to 102.5 ms with three and 110.3
+  to 114.6 ms with four.
+- The queries of `/search` are 1 to 3 words from titles as in W2.3, but not the same 100 queries.
+- Each facet with an active filter needs one more search. These run at the same time.
+- The candidate set is at most 500 products per side. With 1,000, the p95 with three filters was
+  205.1 ms.
+
+Results that a filter leaves, for 100 hybrid queries that mostly have nothing to do with it. "Before"
+is the first version of W2.4, which filtered its 1,000 candidates per side after the search:
+
+| Filter | Median `total` before | Without results before | Median `total` now | Without results now |
+| --- | --- | --- | --- | --- |
+| `category_id=8` (3,039 products) | 2 | 39 | 500 | 0 |
+| `min_price=100` | 82 | 2 | 500 | 0 |
+| `max_price=24.99` | 703 | 0 | 501 | 0 |
+| `min_rating=4` | 870 | 0 | 501 | 0 |
+
+- Facet counts are lower bounds. 432 facet values in all modes, with and without other filters, were
+  also sent as filters: none returned fewer products than its count, and 128 exactly as many.
+- The facets of `stainless steel` take 2,566 bytes of JSON with at most 20 categories, and took 28,071
+  bytes with all 424.
+
+Price buckets, compared with all products (median 17.75 dollars, 95% cost at most 160):
+
+| Under 25 | 25 to 50 | 50 to 100 | 100 to 200 | 200 and more |
+| --- | --- | --- | --- | --- |
+| 64.4% | 18.1% | 9.0% | 4.9% | 3.7% |
+
+- The buckets fit: none is empty, and the upper ones separate the long tail up to 15,334.52 dollars.
+  The first one is broad; a step at 10 dollars would split it if shoppers need that.

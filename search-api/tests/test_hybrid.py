@@ -5,17 +5,12 @@
 
 import asyncio
 import io
-import json
-import logging
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from search_api.logs import JsonFormatter
 from search_api.main import create_app
 from search_api.search.semantic import Encode
 from search_api.settings import Settings
@@ -25,51 +20,16 @@ from search_catalog import (
     embed,
     execute,
     fake_embedding,
+    ids,
+    running,
+    search,
+    warnings,
     write_catalog,
 )
 
 EVERYTHING = {"H1", "H2", "H3", "H4", "B1", "B2", "F1", "T1", "T2", "T3", "T4"}
 # Every product matches, so Postgres ranks the whole catalog.
 BROAD_QUERY = "nitrile or -steel"
-
-
-def load_fake(_models_dir: Path) -> Encode:
-    return fake_embedding
-
-
-@contextmanager
-def running(settings: Settings) -> Iterator[TestClient]:
-    with TestClient(create_app(settings, load_encoder=load_fake)) as client:
-        yield client
-
-
-@pytest.fixture(scope="module")
-def client(catalog_settings: Settings) -> Iterator[TestClient]:
-    with running(catalog_settings) as client:
-        yield client
-
-
-@pytest.fixture
-def log() -> Iterator[io.StringIO]:
-    """The log output of search-api as text."""
-    output = io.StringIO()
-    handler = logging.StreamHandler(output)
-    handler.setFormatter(JsonFormatter())
-    logger = logging.getLogger("search_api")
-    logger.addHandler(handler)
-    yield output
-    logger.removeHandler(handler)
-
-
-def search(client: TestClient, q: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
-    response = client.get("/search", params={"q": q, **params})
-    assert response.status_code == 200, response.text
-    body: dict[str, Any] = response.json()
-    return body
-
-
-def ids(body: dict[str, Any]) -> list[str]:
-    return [item["id"] for item in body["items"]]
 
 
 # Modes
@@ -335,11 +295,6 @@ def slow_semantic_settings(
         )
     )
     return settings.model_copy(update={"search_statement_timeout_ms": 400})
-
-
-def warnings(log: io.StringIO) -> list[dict[str, Any]]:
-    entries = [json.loads(line) for line in log.getvalue().splitlines()]
-    return [entry for entry in entries if entry["level"] == "warning"]
 
 
 def test_hybrid_returns_the_semantic_side_when_a_broad_query_times_out(

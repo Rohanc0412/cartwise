@@ -10,10 +10,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from search_api.cache import open_cache
 from search_api.db import open_sessions
 from search_api.errors import add_error_handlers
 from search_api.logs import configure_logging
 from search_api.search import semantic
+from search_api.search.autocomplete import Autocompleter
 from search_api.search.hybrid import Searcher
 from search_api.search.router import router as search_router
 from search_api.settings import Settings
@@ -44,9 +46,11 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with (
             open_sessions(settings) as sessions,
+            open_cache(settings) as cache,
             semantic.open_embedder(partial(load_encoder, settings.models_dir)) as embed_query,
         ):
-            app.state.searcher = Searcher(sessions, embed_query)
+            app.state.searcher = Searcher(sessions, embed_query, cache)
+            app.state.autocompleter = Autocompleter(sessions, cache)
             yield
 
     app = FastAPI(title=SERVICE_NAME, lifespan=lifespan)

@@ -6,9 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from cartwise_shared.embeddings import EMBEDDING, EmbeddingConfig
-from sqlalchemy import ColumnElement, and_, func, literal, not_, or_, select
+from sqlalchemy import ColumnElement, Row, and_, func, literal, not_, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from search_api.search.keyword import ENGLISH
@@ -47,12 +48,15 @@ async def semantic_search(
     filters: SearchFilters | None = None,
     limit: int = 100,
     exclude: Sequence[Alternative] = (),
+    category_ids: Sequence[int] | None = None,
 ) -> list[Hit]:
     """Return the products nearest to the embedding of a query; the score is the cosine similarity.
 
     `exclude` is the parsed query; products with the words that it excludes are left out, as in
     keyword search. Its "quotes" have no effect on the other words: only keyword search needs the
     exact phrase, here it is just part of the meaning of the query.
+
+    `category_ids` is described in filter_conditions.
 
     Changes settings of Postgres until the transaction of the session ends. Raise SearchTimeout when
     a statement reaches the time limit. The transaction of the session has then failed, so roll it
@@ -62,19 +66,12 @@ async def semantic_search(
         await session.execute(
             select(*(func.set_config(name, value, True) for name, value in SCAN_SETTINGS.items()))
         )
-        conditions = await filter_conditions(session, filters or SearchFilters())
+        conditions = await filter_conditions(session, filters or SearchFilters(), category_ids)
         if any(term.excluded for terms in exclude for term in terms):
             conditions.append(_allowed(exclude))
-        distance = PRODUCTS.c.embedding.cosine_distance(list(embedding))
-        # The index only supports the plain distance, so adding zero keeps Postgres from using it.
-        exact = bool(conditions) and await _match_few(session, conditions)
-        order = distance + literal(0.0) if exact else distance
-        rows = await session.execute(
-            select(PRODUCTS.c.id, (1 - distance).label("similarity"))
-            .where(PRODUCTS.c.embedding.is_not(None), *conditions)
-            .order_by(order)
-            .limit(limit)
-        )
+        rows = await _rank_few(session, embedding, conditions, limit) if conditions else None
+        if rows is None:
+            rows = await _scan_index(session, embedding, conditions, limit)
     # The relaxed order is only nearly sorted. Sorting by id as well makes ties deterministic.
     nearest = sorted(rows, key=lambda row: (-row.similarity, row.id))
     return [Hit(row.id, row.similarity, rank) for rank, row in enumerate(nearest, start=1)]
@@ -100,10 +97,61 @@ def _allowed(alternatives: Sequence[Alternative]) -> ColumnElement[bool]:
     return or_(*allowed)
 
 
-async def _match_few(session: AsyncSession, conditions: Sequence[ColumnElement[bool]]) -> bool:
-    some = select(PRODUCTS.c.id).where(*conditions).limit(EXACT_LIMIT + 1).subquery()
-    matches = await session.scalar(select(func.count()).select_from(some))
-    return (matches or 0) <= EXACT_LIMIT
+type Conditions = Sequence[ColumnElement[bool]]
+
+
+async def _rank_few(
+    session: AsyncSession, embedding: Sequence[float], conditions: Conditions, limit: int
+) -> Sequence[Row[*tuple[Any, ...]]] | None:
+    """Compare all matches with the query; None, without comparing, for more than EXACT_LIMIT.
+
+    One statement counts and ranks, so that Postgres reads the matches only once.
+    """
+    matches = (
+        select(PRODUCTS.c.id, PRODUCTS.c.embedding)
+        .where(PRODUCTS.c.embedding.is_not(None), *conditions)
+        .limit(EXACT_LIMIT + 1)
+        .cte("matches")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    number = select(func.count().label("matches")).select_from(matches).subquery("number")
+    distance = matches.c.embedding.cosine_distance(list(embedding))
+    nearest = (
+        select(matches.c.id, (1 - distance).label("similarity"))
+        .where(select(number.c.matches).scalar_subquery() <= EXACT_LIMIT)
+        .order_by(distance)
+        .limit(limit)
+        .subquery("nearest")
+    )
+    # The outer join returns the number also when nothing was compared.
+    rows = (
+        await session.execute(
+            select(number.c.matches, nearest.c.id, nearest.c.similarity).outerjoin_from(
+                number, nearest, true()
+            )
+        )
+    ).all()
+    if rows[0].matches > EXACT_LIMIT:
+        return None
+    return [row for row in rows if row.id is not None]
+
+
+async def _scan_index(
+    session: AsyncSession, embedding: Sequence[float], conditions: Conditions, limit: int
+) -> Sequence[Row[*tuple[Any, ...]]]:
+    distance = PRODUCTS.c.embedding.cosine_distance(list(embedding))
+    statement = (
+        select(PRODUCTS.c.id, (1 - distance).label("similarity"))
+        .where(PRODUCTS.c.embedding.is_not(None), *conditions)
+        .limit(limit)
+    )
+    rows = (await session.execute(statement.order_by(distance))).all()
+    if conditions and len(rows) < limit:
+        # The scan gave up before it found enough. If all matches are far from the query, that can
+        # even be none. The index only supports the plain distance, so adding zero keeps Postgres
+        # from using it.
+        rows = (await session.execute(statement.order_by(distance + literal(0.0)))).all()
+    return rows
 
 
 @asynccontextmanager

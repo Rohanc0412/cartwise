@@ -146,11 +146,11 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "description": "Items to skip; each side of the search finds at most 100 products",
+              "description": "Items to skip; `total` is the number of items on all pages",
               "default": 0,
               "title": "Offset"
             },
-            "description": "Items to skip; each side of the search finds at most 100 products"
+            "description": "Items to skip; `total` is the number of items on all pages"
           },
           {
             "name": "debug",
@@ -227,6 +227,67 @@
         }
       }
     },
+    "/autocomplete": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Autocomplete",
+        "description": "Suggest up to 8 products, brands and categories; none when it takes too long.",
+        "operationId": "autocomplete_autocomplete_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100,
+              "pattern": "^[^\\x00]*$",
+              "description": "What the shopper has typed so far",
+              "examples": [
+                "wirel"
+              ],
+              "title": "Q"
+            },
+            "description": "What the shopper has typed so far"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Suggestion"
+                  },
+                  "title": "Response Autocomplete Autocomplete Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "q: String should have at least 2 characters"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -248,6 +309,89 @@
   },
   "components": {
     "schemas": {
+      "BrandFacet": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "examples": [
+              7
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "3M"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "examples": [
+              42
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "count"
+        ],
+        "title": "BrandFacet",
+        "description": "The filter is brand_id."
+      },
+      "CategoryFacet": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id",
+            "examples": [
+              85
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "Fasteners"
+            ]
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id",
+            "description": "null for a top category",
+            "examples": [
+              1
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "At least this many, including all categories below it",
+            "examples": [
+              42
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "parent_id",
+          "count"
+        ],
+        "title": "CategoryFacet",
+        "description": "A category with products below it; the filter is category_id."
+      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -281,6 +425,49 @@
         "title": "ErrorResponse",
         "description": "Body of every answer with a status of 400 or higher."
       },
+      "Facets": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryFacet"
+            },
+            "type": "array",
+            "title": "Categories",
+            "description": "The 20 with the most products; the parent of a listed one is listed too"
+          },
+          "brands": {
+            "items": {
+              "$ref": "#/components/schemas/BrandFacet"
+            },
+            "type": "array",
+            "title": "Brands",
+            "description": "The 20 with the most products"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/PriceFacet"
+            },
+            "type": "array",
+            "title": "Prices"
+          },
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/RatingFacet"
+            },
+            "type": "array",
+            "title": "Ratings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "categories",
+          "brands",
+          "prices",
+          "ratings"
+        ],
+        "title": "Facets",
+        "description": "How many products each filter value has. A count is a lower bound: choosing the value returns\nat least that many products, never fewer, because the search then looks for more of them.\n\nEach facet ignores its own active filter, so its other values keep their counts."
+      },
       "Health": {
         "properties": {
           "status": {
@@ -299,6 +486,55 @@
         "title": "Health",
         "description": "Answer of the health check."
       },
+      "PriceFacet": {
+        "properties": {
+          "min_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Price",
+            "description": "null for no limit",
+            "examples": [
+              "25.00"
+            ]
+          },
+          "max_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Price",
+            "description": "null for no limit",
+            "examples": [
+              "49.99"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "examples": [
+              42
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "min_price",
+          "max_price",
+          "count"
+        ],
+        "title": "PriceFacet",
+        "description": "A price range with both ends included; the filters are min_price and max_price."
+      },
       "PriceLimit": {
         "anyOf": [
           {
@@ -315,6 +551,31 @@
         "maxLength": 500,
         "minLength": 1,
         "pattern": "^[^\\x00]*$"
+      },
+      "RatingFacet": {
+        "properties": {
+          "min_rating": {
+            "type": "integer",
+            "title": "Min Rating",
+            "examples": [
+              4
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "examples": [
+              42
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "min_rating",
+          "count"
+        ],
+        "title": "RatingFacet",
+        "description": "Products with at least this average rating; the filter is min_rating."
       },
       "RowId": {
         "type": "integer",
@@ -466,15 +727,33 @@
             "type": "array",
             "title": "Items"
           },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "Products on all pages; a search ranks a limited number"
+          },
+          "facets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Facets"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when counting took too long"
+          },
           "degraded": {
             "type": "boolean",
             "title": "Degraded",
-            "description": "One side of a hybrid search took too long, so only the other one counts"
+            "description": "Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null"
           }
         },
         "type": "object",
         "required": [
           "items",
+          "total",
+          "facets",
           "degraded"
         ],
         "title": "SearchResults",
@@ -506,6 +785,42 @@
         ],
         "title": "SideScore",
         "description": "Place of a product in one ranking."
+      },
+      "Suggestion": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "product",
+              "brand",
+              "category"
+            ],
+            "title": "Type"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "examples": [
+              "Wireless Endoscope"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Page of the storefront",
+            "examples": [
+              "/p/B01AGPTD1U"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "label",
+          "url"
+        ],
+        "title": "Suggestion",
+        "description": "Something that the shopper may be typing."
       }
     }
   }

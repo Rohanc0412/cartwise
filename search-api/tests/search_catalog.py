@@ -1,5 +1,6 @@
-"""A small catalog for the tests of search, and helpers to load and watch a database."""
+"""A small catalog for the tests of search, and helpers for its database and the API."""
 
+import io
 import json
 import re
 import zlib
@@ -22,6 +23,9 @@ from cartwise_pipelines.ingest.tables import (
     write_lines,
 )
 from cartwise_shared.embeddings import EMBEDDING
+from fastapi.testclient import TestClient
+from search_api.main import create_app
+from search_api.search.semantic import Encode
 from search_api.settings import Settings
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -95,12 +99,15 @@ PRODUCTS = (
 
 
 def write_catalog(
-    folder: Path, products: tuple[FixtureProduct, ...] = PRODUCTS, brands: dict[int, str] = BRANDS
+    folder: Path,
+    products: tuple[FixtureProduct, ...] = PRODUCTS,
+    brands: dict[int, str] = BRANDS,
+    categories: tuple[Row, ...] = CATEGORIES,
 ) -> Path:
     """Write clean files, as the cleaning step of the pipelines does, for the real loader."""
     folder.mkdir(parents=True)
     rows: dict[str, tuple[Row, ...]] = {
-        "categories": CATEGORIES,
+        "categories": categories,
         "brands": tuple((str(brand_id), name) for brand_id, name in brands.items()),
         "products": tuple(product.row() for product in products),
     }
@@ -189,3 +196,29 @@ def recorded(connection: AsyncConnection) -> Iterator[list[tuple[str, tuple[Any,
         yield sent
     finally:
         event.remove(connection.sync_connection, "before_cursor_execute", record)
+
+
+def load_fake(_models_dir: Path) -> Encode:
+    return fake_embedding
+
+
+@contextmanager
+def running(settings: Settings) -> Iterator[TestClient]:
+    with TestClient(create_app(settings, load_encoder=load_fake)) as client:
+        yield client
+
+
+def search(client: TestClient, q: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
+    response = client.get("/search", params={"q": q, **params})
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def ids(body: dict[str, Any]) -> list[str]:
+    return [item["id"] for item in body["items"]]
+
+
+def warnings(log: io.StringIO) -> list[dict[str, Any]]:
+    entries = [json.loads(line) for line in log.getvalue().splitlines()]
+    return [entry for entry in entries if entry["level"] == "warning"]

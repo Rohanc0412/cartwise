@@ -15,6 +15,10 @@ async def open_sessions(settings: Settings) -> AsyncIterator[async_sessionmaker[
         settings.database_url,
         # The ping replaces connections that broke, for example because Postgres restarted.
         pool_pre_ping=True,
+        # What one hybrid search with all four filters uses at the same time: both sides of the
+        # search and of an extra one per filter. The default of 5 would open new connections every
+        # time.
+        pool_size=10,
         connect_args={
             "server_settings": {
                 # Postgres then rejects every write, so a mistake here cannot change the catalog.
