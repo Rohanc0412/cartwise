@@ -15,7 +15,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 	typecheck-storefront test test-python test-storefront test-images test-commerce test-search \
 	test-pipelines build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
 	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample \
-	index embeddings-sanity gen-client check-client test-e2e ui-shots
+	index embeddings-sanity eval-pool eval-judge label eval-agreement gen-client check-client test-e2e ui-shots
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -45,6 +45,7 @@ typecheck-python: ## Check types with mypy --strict
 	uv run mypy --strict pipelines
 	uv run mypy --strict shared
 	uv run mypy --strict scripts conftest.py
+	uv run mypy --strict evals
 
 typecheck-storefront: ## Check types with tsc
 	$(NPM) run typecheck
@@ -149,3 +150,15 @@ index: ## Embed the products whose text or model changed; run it again to finish
 
 embeddings-sanity: ## Print the nearest neighbors of 5 random products, to judge by eye
 	uv run python -m cartwise_pipelines.embeddings.sanity
+
+eval-pool: ## Collect the products that each search mode returns for the evaluation queries
+	uv run python -m evals.search.pool
+
+eval-judge: ## Show the cost of grading the new pairs with an LLM; CONFIRM=1 grades them
+	uv run python -m evals.search.judge $(if $(filter 1,$(CONFIRM)),--confirm)
+
+label: ## Open the page to grade search results by hand, on http://127.0.0.1:8103
+	uv run python -m evals.search.label
+
+eval-agreement: ## Compare the grades of the LLM and the human; writes docs/results.md
+	uv run python -m evals.search.agreement
