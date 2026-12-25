@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search relevance labels</title>
+<link rel="stylesheet" href="/tokens.css">
+<style>
+@font-face { font-family: Geist; src: url(/fonts/geist) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: Hepta; src: url(/fonts/hepta) format("woff2"); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--background); color: var(--foreground); min-height: 100vh;
+  font: 1rem/1.5 Geist, system-ui, sans-serif; }
+main { max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem 11rem; }
+header { display: flex; align-items: center; gap: 1rem; font-size: .875rem;
+  color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+progress { flex: 1; height: .25rem; appearance: none; border: 0; background: var(--muted); }
+progress::-webkit-progress-bar { background: var(--muted); }
+progress::-webkit-progress-value { background: var(--primary); }
+progress::-moz-progress-bar { background: var(--primary); }
+a { color: var(--primary); }
+h1, .price { font-family: Hepta, Georgia, serif; }
+h1 { font-size: 1.5rem; line-height: 1.3; margin-top: 1.5rem; overflow-wrap: anywhere; }
+.note { color: var(--muted-foreground); padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border); }
+.product { display: grid; grid-template-columns: 20rem 1fr; gap: 2rem; margin-top: 1.5rem; }
+.photo { background: var(--mat); color: var(--mat-foreground); aspect-ratio: 1; display: grid;
+  place-items: center; border-radius: .25rem; overflow: hidden; }
+.photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
+.price { font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+h2 { font-size: 1rem; font-weight: 500; margin: .25rem 0; overflow-wrap: anywhere; }
+.small { font-size: .875rem; color: var(--muted-foreground); }
+ul { margin-top: 1rem; padding-left: 1.25rem; font-size: .875rem; }
+li { margin-bottom: .25rem; overflow-wrap: anywhere; }
+footer { position: fixed; inset: auto 0 0; background: var(--background);
+  border-top: 1px solid var(--border); }
+footer > div { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+.grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+button { font: inherit; font-size: .875rem; color: var(--secondary-foreground); cursor: pointer;
+  background: var(--secondary); border: 0; border-radius: .25rem; padding: .625rem .5rem;
+  transition: background 150ms ease-out; }
+button:hover { background: var(--secondary-hover); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+button b { display: block; font: 600 1.25rem Hepta, Georgia, serif; }
+.below { display: flex; justify-content: space-between; align-items: center; margin-top: .75rem; }
+#error { color: var(--destructive); font-size: .875rem; }
+[hidden] { display: none !important; }
+@media (max-width: 45rem) {
+  .product { grid-template-columns: 1fr; gap: 1rem; }
+  .photo { max-width: 16rem; }
+}
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span id="count">Loading</span>
+    <progress id="progress" max="1" value="0" aria-label="Labeled pairs"></progress>
+    <a href="/rubric" target="_blank">Rubric</a>
+  </header>
+  <section id="pair" aria-live="polite" hidden>
+    <h1 id="query"></h1>
+    <p class="note" id="note"></p>
+    <div class="product">
+      <div class="photo"><img id="image" alt=""><span id="no-image" hidden>No photo</span></div>
+      <div>
+        <p class="price" id="price"></p>
+        <h2 id="title"></h2>
+        <p class="small" id="brand"></p>
+        <p class="small" id="rating"></p>
+        <p class="small" id="category"></p>
+        <ul id="features"></ul>
+      </div>
+    </div>
+  </section>
+  <section id="finished" hidden>
+    <h1>This round is done</h1>
+    <p class="note">Stop the page with Ctrl+C, then run make eval-agreement.</p>
+  </section>
+</main>
+<footer>
+  <div>
+    <div class="grades" role="group" aria-label="Grade">
+      <button data-grade="0"><b>0</b>Irrelevant</button>
+      <button data-grade="1"><b>1</b>Loosely related</button>
+      <button data-grade="2"><b>2</b>Relevant, one detail off</button>
+      <button data-grade="3"><b>3</b>Exactly what was asked</button>
+    </div>
+    <div class="below">
+      <span class="small">Keys 0 to 3 give the grade, U takes back the last one</span>
+      <span id="error" role="alert"></span>
+      <button id="undo">Undo last grade</button>
+    </div>
+  </div>
+</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+let pair = null;
+let busy = true;
+
+function show(state) {
+  pair = state.pair;
+  $("count").textContent = `Round ${state.round}: ${state.done} of ${state.total}`;
+  $("progress").max = state.total;
+  $("progress").value = state.done;
+  $("pair").hidden = !pair;
+  $("finished").hidden = !!pair;
+  $("undo").disabled = state.done === 0;
+  document.querySelectorAll("[data-grade]").forEach((button) => (button.disabled = !pair));
+  if (!pair) return;
+  const { product } = pair;
+  $("query").textContent = pair.query;
+  $("note").textContent = pair.note;
+  $("price").textContent = `$${product.price}`;
+  $("title").textContent = product.title;
+  $("brand").textContent = `Brand: ${product.brand ?? "not given"}`;
+  $("rating").textContent = `Rating: ${product.average_rating} of 5 from ${product.rating_count}`;
+  $("category").textContent = product.category ?? "";
+  $("features").replaceChildren(...product.features.map((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+  // Without this the old photo stays until the new one has loaded.
+  $("image").removeAttribute("src");
+  $("image").hidden = !product.image_url;
+  $("no-image").hidden = !!product.image_url;
+  if (product.image_url) $("image").src = product.image_url;
+  scrollTo(0, 0);
+}
+
+async function send(url, body) {
+  busy = true;
+  try {
+    const response = await fetch(url, body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error((await response.json()).detail);
+    show(await response.json());
+    $("error").textContent = "";
+  } catch (error) {
+    $("error").textContent = `Not saved: ${error.message}. Is make label still running?`;
+  } finally {
+    busy = false;
+  }
+}
+
+function grade(value) {
+  if (busy || !pair) return;
+  send("/api/labels", { query_id: pair.query_id, product_id: pair.product.id, grade: value });
+}
+function undo() {
+  if (!busy) send("/api/undo", {});
+}
+
+$("image").addEventListener("error", () => {
+  $("image").hidden = true;
+  $("no-image").hidden = false;
+});
+document.querySelectorAll("[data-grade]").forEach((button) =>
+  button.addEventListener("click", () => grade(Number(button.dataset.grade))));
+$("undo").addEventListener("click", undo);
+document.addEventListener("keydown", (event) => {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (["0", "1", "2", "3"].includes(event.key)) grade(Number(event.key));
+  else if (event.key.toLowerCase() === "u") undo();
+});
+send("/api/state");
+</script>
+</body>
+</html>

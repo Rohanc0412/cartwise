@@ -8,6 +8,7 @@ dependencies = ["commerce-api", "search-api", "pipelines", "cartwise-shared"]
 
 [dependency-groups]
 dev = [
+    "anthropic>=2.25",
     "asyncpg-stubs>=0.32.0",
     "httpx2>=2.18.1",
     "mypy>=2.5.0",
@@ -49,6 +50,7 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "C4", "PT", "RUF", "ARG", "
 "**/tests/**" = ["S101"]
 # Developer command-line tools print, and start fixed commands as child processes.
 "scripts/**" = ["T20", "S603", "S607"]
+"evals/search/**" = ["T20", "S603", "S607"]
 
 [tool.mypy]
 strict = true
@@ -56,8 +58,9 @@ plugins = ["pydantic.mypy"]  # Knows that BaseSettings reads its fields from the
 python_version = "3.12"
 
 [tool.pytest.ini_options]
-testpaths = ["commerce-api/tests", "search-api/tests", "pipelines/tests", "scripts/tests"]
-pythonpath = ["scripts", "search-api/tests"]
+testpaths = ["commerce-api/tests", "search-api/tests", "pipelines/tests", "scripts/tests", "evals/tests"]
+# The root, so that tests can import evals.search.
+pythonpath = [".", "scripts", "search-api/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]

@@ -52,6 +52,9 @@ jobs:
               - pipelines/**
               - shared/**
               - scripts/**
+              - evals/**
+              # The labeling page of evals/ takes its design tokens from this file.
+              - storefront/src/app/globals.css
               - docker-compose.yml
               - .env.example
               # scripts/tests checks the port in this file.

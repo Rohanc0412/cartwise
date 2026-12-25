@@ -230,3 +230,65 @@ Price buckets, compared with all products (median 17.75 dollars, 95% cost at mos
 
 - The buckets fit: none is empty, and the upper ones separate the long tail up to 15,334.52 dollars.
   The first one is broad; a step at 10 dollars would split it if shoppers need that.
+
+## Search evaluation set (W2.5)
+
+200 queries (40 head, 40 long tail, 40 misspelled, 40 attribute, 40 natural language) on the catalog with 104,853 products. The pool has 5,554 pairs of a query and a product: the first 20 results of the modes keyword, semantic, hybrid, from search-api at commit `f5ca77c053b9`.
+
+Judge: `claude-haiku-5-5` with prompt `v1-69834887`, grades 0 to 3 by `evals/search/rubric.md`. All saved judgments cost $1.36. This model has no temperature setting, so grading again can change some grades. Reproducibility comes from the cache of judgments (`evals/search/judgments.jsonl`): a rerun reads the saved grades and calls no API.
+
+Agreement of the judge with one human, who did not see its grade for a pair before giving their own. The human graded 202 of 500 sampled pairs, in random order. The numbers per query type rest on few pairs, so they are rough.
+
+### Round 1
+
+| Queries | Pairs | Same grade | At most one apart | Weighted kappa |
+| --- | --- | --- | --- | --- |
+| **All** | 102 | 59.8% | 83.3% | 0.48 |
+| attribute | 21 | 47.6% | 81.0% | 0.57 |
+| head | 22 | 81.8% | 86.4% | -0.08 |
+| long tail | 19 | 31.6% | 68.4% | 0.07 |
+| misspelled | 18 | 83.3% | 94.4% | 0.54 |
+| natural language | 22 | 54.5% | 86.4% | 0.58 |
+
+### Round 2, after practice with the rubric
+
+| Queries | Pairs | Same grade | At most one apart | Weighted kappa |
+| --- | --- | --- | --- | --- |
+| **All** | 100 | 73.0% | 91.0% | 0.75 |
+| attribute | 17 | 58.8% | 94.1% | 0.74 |
+| head | 26 | 92.3% | 96.2% | 0.78 |
+| long tail | 17 | 47.1% | 82.4% | 0.33 |
+| misspelled | 25 | 76.0% | 92.0% | 0.84 |
+| natural language | 15 | 80.0% | 86.7% | 0.80 |
+
+### Both rounds
+
+| Queries | Pairs | Same grade | At most one apart | Weighted kappa |
+| --- | --- | --- | --- | --- |
+| **All** | 202 | 66.3% | 87.1% | 0.61 |
+| attribute | 38 | 52.6% | 86.8% | 0.64 |
+| head | 48 | 87.5% | 91.7% | 0.48 |
+| long tail | 36 | 38.9% | 75.0% | 0.17 |
+| misspelled | 43 | 79.1% | 93.0% | 0.78 |
+| natural language | 37 | 64.9% | 86.5% | 0.66 |
+
+- Weighted kappa is Cohen's kappa with quadratic weights: 1 is perfect, 0 is chance.
+- The human graded a random sample of the pool, stratified by query type (`evals/search/human_sample.jsonl`).
+- Round 2 has new pairs only. Before it, the human saw where the judge had graded round 1 differently. The labels of round 1 were not changed.
+
+Biggest disagreements:
+
+| Round | Query | Product | Human | Judge | Reason of the judge |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 5mm to 8mm flexible shaft coupling for stepper motor | B09954NX1D | 0 | 3 | A flexible shaft coupling with 5 mm to 8 mm bores, suited to NEMA 17 stepper motors, matches the search and note exactly. |
+| 1 | 16-14 gauge insulated butt splice connectors | B09BKZJTR9 | 3 | 0 | Uninsulated butt connectors for 12-10 AWG wire: wrong insulation and wrong wire gauge range, so the product cannot be used for the 16-14 AWG search. |
+| 1 | pre-assembled orbit sprinkler valve manifold | B0039L4NHS | 3 | 0 | This is an HVAC refrigerant charging manifold, not an Orbit irrigation valve manifold, so it is the wrong kind of product and unrelated to sprinkler systems. |
+| 1 | hydrolic hose | B09FJY8XRH | 3 | 0 | Search means hydraulic hose; this is a PVC water pump discharge and pool backwash hose, not a hydraulic hose, so it is the wrong kind of product. |
+| 1 | fill small bottles with liquid without spilling | B084ZZVC2L | 3 | 0 | Drink bottles for juice are not filling tools like funnels, syringes, pipettes or needles; it is an unrelated food-service container, so the shopper would wonder why it appears. |
+| 1 | wrap boxes on a pallet so they do not fall | B082LXDHZK | 3 | 0 | Small PVC heat-shrink bags for gifts and crafts, not stretch wrap, strapping or pallet bands for securing pallet loads; wrong kind of product. |
+| 1 | Brady label printer cartridge | B07YMBNMHQ | 3 | 1 | A soft carrying case for Brady printers, not a label tape or cartridge; it is an accessory for the printer, so it is loosely related. |
+| 2 | National Hardware gate hinge | B079JH5S91 | 3 | 1 | A screw eye is a fastener that pairs with a hinge, not a gate or barn door hinge itself; it is an accessory for hinges, so grade 1. |
+| 1 | National Hardware gate hinge | B0C8C78YKM | 3 | 1 | This is a gate caster, a wheel that supports a gate, not a hinge; it is from the same brand and gate task, so it is loosely related. |
+| 1 | Klein Tools voltage tester | B01LYQFRUR | 2 | 0 | Klein Tools brand matches, but the product is a square power screwdriver bit, not a voltage tester; it is unrelated to the search for an electrical tester. |
+
+Written by `make eval-agreement`, which also writes data/evals/search/agreement.json.
