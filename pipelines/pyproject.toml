@@ -7,9 +7,11 @@ dependencies = [
     "asyncpg>=0.32.0",
     "cartwise-shared",
     "httpx2>=2.18.1",
+    "lightgbm>=4.7.0",
     "numpy>=2.5.5",
     "pgvector>=0.5.1",
     "pydantic-settings>=2.16.4",
+    "search-api",
     "sentence-transformers>=6.3.0",
     "torch>=2.16.0",
     "tqdm>=4.70.2",
@@ -26,3 +28,4 @@ module-name = "cartwise_pipelines"
 
 [tool.uv.sources]
 cartwise-shared = { workspace = true }
+search-api = { workspace = true }

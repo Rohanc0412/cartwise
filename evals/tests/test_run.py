@@ -4,9 +4,11 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from search_api.cache import Cache
 from search_api.settings import Settings
 
-from evals.search import run
+from evals.metrics import Estimate
+from evals.search import latency, run
 from evals.search.dataset import Judgment, Mode, PoolMeta, PoolPair, Product, Query, read_with_meta
 from evals.search.judge import MODELS, Prompt, build_requests
 
@@ -44,22 +46,60 @@ def judge_all(
 # The searches
 
 
-async def test_the_real_app_answers_in_process_and_reranked_is_not_there_yet() -> None:
-    # Neither a database nor the model is needed for this answer.
-    async with run.open_search(Settings(), load_encoder=lambda _: lambda _: [0.0]) as client:
-        response = await client.get("/search", params={"q": "gloves", "mode": "reranked"})
-        assert response.status_code == httpx2.codes.NOT_IMPLEMENTED
+async def test_the_real_app_answers_in_process() -> None:
+    # Neither a database nor a model is needed for this answer.
+    async with run.open_search(
+        Settings(), load_encoder=lambda _: lambda _: [0.0], load_ranker=lambda _: None
+    ) as client:
         assert (await client.get("/health")).json()["service"] == "search-api"
 
 
-async def test_a_mode_that_is_not_implemented_is_left_out() -> None:
+async def test_the_cache_is_asked_but_never_used() -> None:
+    class Recorder(Cache):
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        async def get(self, key: str) -> str:
+            self.calls.append(f"get {key}")
+            return "cached"
+
+        async def set(self, key: str, value: str) -> None:
+            self.calls.append(f"set {key} {value}")
+
+    recorder = Recorder()
+    cache: Cache = run.NeverHit(recorder)
+
+    await cache.set("a", "1")
+    assert await cache.get("a") is None
+    assert recorder.calls == ["set a 1", "get a"]
+
+
+async def test_latency_counts_only_the_requests_after_the_warm_up(queries: list[Query]) -> None:
+    sent: list[str] = []
+
     def answer(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(501 if request.url.params["mode"] == "reranked" else 200)
+        text = request.url.params["q"]
+        sent.append(text)
+        headers = {"X-Response-Time-Ms": "900.0" if text == "warm" else "40.0"}
+        return httpx2.Response(200, json={"degraded": text == queries[0].query}, headers=headers)
 
     async with httpx2.AsyncClient(
         transport=httpx2.MockTransport(answer), base_url="http://test"
     ) as client:
-        assert await run.available_modes(client) == ["keyword", "semantic", "hybrid"]
+        found = await latency.measure_latency(client, queries, ["warm"], "reranked")
+
+    assert sent == ["warm", *(query.query for query in queries)]
+    assert (found.requests, found.slowest, found.degraded) == (2, 40, 1)
+
+
+def test_the_text_says_whether_the_budget_holds() -> None:
+    fast = latency.summarize([float(n) for n in range(1, 101)], 0)
+    slow = latency.summarize([200.0] * 100, 0)
+
+    assert (fast.p50, fast.p95) == (50.5, 95.0)
+    for reranked, expected in ((fast, "is within"), (slow, "is over")):
+        report = latency.make_report({"hybrid": fast, "reranked": reranked}, ("abc", True), 9, 20)
+        assert expected in latency.format_latency(report)
 
 
 async def test_every_mode_is_searched_to_the_depth_of_the_recall(queries: list[Query]) -> None:
@@ -133,6 +173,7 @@ def test_new_pairs_stop_the_run_with_their_number_and_cost(
 RANKINGS: dict[Mode, dict[str, list[str]]] = {
     "keyword": {"head-01": ["B", "A"], "head-02": ["A"], "attribute-01": []},
     "hybrid": {"head-01": ["A", "B"], "head-02": ["A"], "attribute-01": ["A"]},
+    "reranked": {"head-01": ["A", "B"], "head-02": ["A"], "attribute-01": ["B", "A"]},
 }
 JUDGED = {
     "head-01": {"A": 3, "B": 0},
@@ -215,6 +256,9 @@ def test_the_same_inputs_write_the_same_files(
         judge_prompt=PROMPT.version,
         seed=run.SEED,
         resamples=run.RESAMPLES,
+        ranker=run.RankerInfo(
+            folds=5, seed=26, judge_prompt=PROMPT.version, labels_sha="f00", trained_pairs=5
+        ),
         catalog_products=104853,
         judged_pairs=5,
         queries_above_depth=0,
@@ -237,6 +281,22 @@ def test_the_same_inputs_write_the_same_files(
     against_hybrid = text.split("Difference to hybrid, paired by query:")[1].split("###")[0]
     assert "| keyword | -" in against_hybrid
     assert "| hybrid |" not in against_hybrid
+    assert "| reranked | +" in against_hybrid
+    assert "5 folds" in text
+    per_type = text.split("Difference of reranked to hybrid, paired by query:")[1]
+    assert "| attribute (1) | +" in per_type
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "expected"),
+    [(0.01, 0.03, "is better"), (-0.03, -0.01, "is worse"), (0.0, 0.04, "not measurably better")],
+)
+def test_the_headline_does_not_claim_more_than_the_interval(
+    low: float, high: float, expected: str
+) -> None:
+    ndcg = Estimate((low + high) / 2, low, high)
+
+    assert expected in run.verdict(run.Difference(ndcg_at_10=ndcg, recall_at_50=None))
 
 
 def test_the_pool_gets_deeper_only_when_there_is_something_new(
@@ -261,3 +321,10 @@ def test_the_pool_gets_deeper_only_when_there_is_something_new(
 
     assert run.deepen_pool(rankings, queries, 9, ("def", False), path) == pairs
     assert read_with_meta(path, PoolMeta, PoolPair)[0].search_api_commit == "abc"
+
+    deeper: dict[Mode, dict[str, list[str]]] = {
+        "hybrid": {"head-01": ["B", "D"], "attribute-01": []}
+    }
+    assert len(run.deepen_pool(deeper, queries, 9, ("def", False), path, limit=100)) == 4
+    meta = read_with_meta(path, PoolMeta, PoolPair)[0]
+    assert (meta.limit, meta.modes) == (100, ["keyword", "hybrid"])

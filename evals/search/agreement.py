@@ -223,8 +223,8 @@ def format_section(
         ]
     lines = [
         f"{len(queries)} queries ({types}) on the catalog with {pool.catalog_products:,} products."
-        f" The pool has {pool.pairs:,} pairs of a query and a product: the first {pool.limit}"
-        f" results of the modes {modes}, from search-api at commit"
+        f" The pool has {pool.pairs:,} pairs of a query and a product: at most"
+        f" the first {pool.limit} results of each of the modes {modes}, from search-api at commit"
         f" `{pool.search_api_commit[:12]}`.",
         "",
         f"Judge: `{report.model}` with prompt `{report.prompt_version}`, grades 0 to 3 by"

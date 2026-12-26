@@ -50,10 +50,9 @@ def test_semantic_mode_finds_other_words(client: TestClient) -> None:
     assert set(ids(body)) == EVERYTHING
 
 
-def test_hybrid_mode_is_the_default_and_fuses_both(client: TestClient) -> None:
+def test_hybrid_mode_fuses_both(client: TestClient) -> None:
     body = search(client, "zephyr fan", debug=True)
 
-    assert body == search(client, "zephyr fan", mode="hybrid", debug=True)
     assert body["degraded"] is False
     assert set(ids(body)) == EVERYTHING  # From semantic search; keyword search finds B1 and B2.
     assert ids(body)[0] == "B1"
@@ -68,13 +67,6 @@ def test_hybrid_mode_is_the_default_and_fuses_both(client: TestClient) -> None:
         assert item["scores"]["fused"] == pytest.approx(expected)
     fused = [item["scores"]["fused"] for item in body["items"]]
     assert fused == sorted(fused, reverse=True)
-
-
-def test_reranked_mode_is_not_there_yet(client: TestClient) -> None:
-    response = client.get("/search", params={"q": "headset", "mode": "reranked"})
-
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "not_implemented"
 
 
 # Answers
@@ -187,7 +179,7 @@ def test_the_model_does_not_see_the_excluded_words(catalog_settings: Settings) -
 
         return encode
 
-    with TestClient(create_app(catalog_settings, load_encoder=load)) as client:
+    with TestClient(create_app(catalog_settings, load, lambda _: None)) as client:
         search(client, "wireless headset -gaming")
 
     assert encoded == ["wireless headset"]
@@ -232,7 +224,7 @@ def test_hybrid_search_is_fast_on_a_small_catalog(client: TestClient) -> None:
     search(client, "wireless headset")
     times = sorted(
         float(
-            client.get("/search", params={"q": f"wireless headset {n}"}).headers[
+            client.get("/search", params={"q": f"wireless headset {n}", "mode": "hybrid"}).headers[
                 "x-response-time-ms"
             ]
         )
@@ -345,8 +337,8 @@ async def test_hybrid_is_an_error_when_both_sides_time_out(
         with running(settings) as client:
             async with blocker.transaction():
                 await blocker.execute("LOCK TABLE products")
-                failed = client.get("/search", params={"q": "headset"})
-            recovered = client.get("/search", params={"q": "headset"})
+                failed = client.get("/search", params={"q": "headset", "mode": "hybrid"})
+            recovered = client.get("/search", params={"q": "headset", "mode": "hybrid"})
     finally:
         await blocker.close()
 

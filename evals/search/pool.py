@@ -5,6 +5,7 @@ import asyncio
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 import asyncpg
 import httpx2
@@ -57,20 +58,28 @@ def extend(pairs: Sequence[PoolPair], found: Sequence[PoolPair]) -> list[PoolPai
     ]
 
 
-async def fetch(
-    client: httpx2.AsyncClient, text: str, mode: Mode, limit: int = LIMIT
-) -> tuple[list[str], bool]:
-    """Search, again when it took too long. Return the product ids and whether it stayed cut off."""
-    product_ids: list[str] = []
+async def fetch_items(
+    client: httpx2.AsyncClient, params: Mapping[str, str | int | bool]
+) -> tuple[list[dict[str, Any]], bool]:
+    """Search, again when it took too long. Return the items and whether it stayed cut off."""
+    items: list[dict[str, Any]] = []
     for _ in range(ATTEMPTS):
-        response = await client.get(SEARCH_URL, params={"q": text, "mode": mode, "limit": limit})
+        response = await client.get(SEARCH_URL, params=dict(params))
         if response.status_code == httpx2.codes.GATEWAY_TIMEOUT:
             continue
         body = response.raise_for_status().json()
-        product_ids = [item["id"] for item in body["items"]]
+        items = body["items"]
         if not body["degraded"]:
-            return product_ids, False
-    return product_ids, True
+            return items, False
+    return items, True
+
+
+async def fetch(
+    client: httpx2.AsyncClient, text: str, mode: Mode, limit: int = LIMIT
+) -> tuple[list[str], bool]:
+    """Return the product ids, and whether the search stayed cut off."""
+    items, cut_off = await fetch_items(client, {"q": text, "mode": mode, "limit": limit})
+    return [item["id"] for item in items], cut_off
 
 
 async def build_pool(

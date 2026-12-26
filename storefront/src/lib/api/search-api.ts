@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Search
-         * @description Search products by words, by meaning, or both.
+         * @description Search products by words, by meaning, or both; a model can improve the order.
          */
         get: operations["search_search_get"];
         put?: never;
@@ -227,10 +227,16 @@ export interface components {
             semantic: components["schemas"]["SideScore"] | null;
             /**
              * Fused
-             * @description Reciprocal rank fusion; only in hybrid mode
+             * @description Reciprocal rank fusion; only in the modes hybrid and reranked
              * @example 0.0328
              */
             fused: number | null;
+            /**
+             * Reranked
+             * @description Score of the ranking model; only in reranked mode, for the first 100 products
+             * @example 1.27
+             */
+            reranked: number | null;
         };
         /**
          * SearchItem
@@ -290,7 +296,7 @@ export interface components {
             facets: components["schemas"]["Facets"] | null;
             /**
              * Degraded
-             * @description Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null
+             * @description Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null. Or the mode reranked had no model or took too long, so the order is that of hybrid
              */
             degraded: boolean;
         };
@@ -354,7 +360,7 @@ export interface operations {
                 min_rating?: number | string | null;
                 /** @description What to look for */
                 q: components["schemas"]["QueryText"];
-                /** @description keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: not available yet */
+                /** @description keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: the first 100 of hybrid, reordered by a model */
                 mode?: components["schemas"]["SearchMode"];
                 /** @description Most items on a page */
                 limit?: number;
@@ -389,23 +395,6 @@ export interface operations {
                      *       "error": {
                      *         "code": "invalid_request",
                      *         "message": "limit: Input should be less than or equal to 100"
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "not_implemented",
-                     *         "message": "The mode reranked is not available yet"
                      *       }
                      *     }
                      */
