@@ -16,7 +16,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 	test-pipelines test-evals build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
 	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample \
 	index embeddings-sanity eval-pool eval-judge label eval-agreement eval-search \
-	gen-client check-client test-e2e ui-shots
+	train-search-ranker gen-client check-client test-e2e ui-shots
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -168,5 +168,9 @@ eval-agreement: ## Compare the grades of the LLM and the human; writes docs/resu
 	uv run python -m evals.search.agreement
 
 # Never calls the LLM: when pairs have no grade, it stops and says what grading them would cost.
-eval-search: ## Measure the quality of every search mode; writes evals/results and docs/results.md
+eval-search: ## Measure the quality and speed of the search modes; writes evals/results and docs/results.md
 	uv run python -m evals.search.run
+
+# Run it again after a change of the ranking features, the labels or the hybrid search.
+train-search-ranker: ## Train the model of mode=reranked; stops when pairs have no grade
+	uv run python -m cartwise_pipelines.search_ranking.train

@@ -204,12 +204,14 @@ def load_fake(_models_dir: Path) -> Encode:
 
 @contextmanager
 def running(settings: Settings) -> Iterator[TestClient]:
-    with TestClient(create_app(settings, load_encoder=load_fake)) as client:
+    # Without the ranking model, which may be on this machine or not.
+    with TestClient(create_app(settings, load_fake, lambda _: None)) as client:
         yield client
 
 
-def search(client: TestClient, q: str, **params: Any) -> dict[str, Any]:  # noqa: ANN401
-    response = client.get("/search", params={"q": q, **params})
+def search(client: TestClient, q: str, mode: str = "hybrid", **params: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Search in hybrid mode, which needs no ranking model, unless the test names another one."""
+    response = client.get("/search", params={"q": q, "mode": mode, **params})
     assert response.status_code == 200, response.text
     body: dict[str, Any] = response.json()
     return body

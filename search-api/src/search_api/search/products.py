@@ -147,6 +147,28 @@ async def load_products(session: AsyncSession, ids: Sequence[str]) -> dict[str, 
         return {row.id: row for row in await session.execute(statement)}
 
 
+async def load_ranking_facts(session: AsyncSession, ids: Sequence[str]) -> dict[str, Row[Any]]:
+    """Load what the ranking model needs, by id. Raise SearchTimeout like the searches do."""
+    if not ids:
+        return {}
+    statement = (
+        select(
+            PRODUCTS.c.id,
+            PRODUCTS.c.title,
+            BRANDS.c.name.label("brand"),
+            CATEGORIES.c.name.label("category"),
+            PRODUCTS.c.price,
+            PRODUCTS.c.average_rating,
+            PRODUCTS.c.rating_count,
+        )
+        .outerjoin(BRANDS, BRANDS.c.id == PRODUCTS.c.brand_id)
+        .outerjoin(CATEGORIES, CATEGORIES.c.id == PRODUCTS.c.category_id)
+        .where(PRODUCTS.c.id == any_(literal(list(ids), ARRAY(Text))))
+    )
+    with raise_search_timeout():
+        return {row.id: row for row in await session.execute(statement)}
+
+
 def _subtree(category_id: int) -> Select[tuple[int]]:
     """Select the ids of a category and all categories below it."""
     tree = select(CATEGORIES.c.id).where(CATEGORIES.c.id == category_id).cte("tree", recursive=True)

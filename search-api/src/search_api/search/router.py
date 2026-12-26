@@ -13,11 +13,6 @@ from search_api.search.schemas import AutocompleteQuery, SearchQuery, SearchResu
 
 router = APIRouter()
 
-NOT_IMPLEMENTED = (
-    HTTPStatus.NOT_IMPLEMENTED,
-    "not_implemented",
-    "The mode reranked is not available yet",
-)
 SEARCH_TIMEOUT = (HTTPStatus.GATEWAY_TIMEOUT, "search_timeout", "The search took too long")
 INVALID_AUTOCOMPLETE = (
     HTTPStatus.UNPROCESSABLE_ENTITY,
@@ -34,14 +29,10 @@ INVALID_REQUEST = (
 @router.get(
     "/search",
     tags=["search"],
-    responses=error_doc(*INVALID_REQUEST)
-    | error_doc(*NOT_IMPLEMENTED)
-    | error_doc(*SEARCH_TIMEOUT),
+    responses=error_doc(*INVALID_REQUEST) | error_doc(*SEARCH_TIMEOUT),
 )
 async def search(request: Request, query: Annotated[SearchQuery, Query()]) -> SearchResults:
-    """Search products by words, by meaning, or both."""
-    if query.mode == "reranked":
-        raise ApiError(*NOT_IMPLEMENTED)
+    """Search products by words, by meaning, or both; a model can improve the order."""
     searcher: Searcher = request.app.state.searcher
     try:
         return await searcher.search(query)

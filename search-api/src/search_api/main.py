@@ -17,6 +17,7 @@ from search_api.logs import configure_logging
 from search_api.search import semantic
 from search_api.search.autocomplete import Autocompleter
 from search_api.search.hybrid import Searcher
+from search_api.search.rerank import Ranker, load_ranker
 from search_api.search.router import router as search_router
 from search_api.settings import Settings
 from search_api.timing import RESPONSE_TIME_HEADER, ResponseTimeMiddleware
@@ -34,10 +35,11 @@ class Health(BaseModel):
 def create_app(
     settings: Settings | None = None,
     load_encoder: Callable[[Path], semantic.Encode] = semantic.load_encoder,
+    load_ranker: Callable[[Path], Ranker | None] = load_ranker,
 ) -> FastAPI:
     """Build the application; without settings it reads them from the environment.
 
-    The model is loaded when the server starts, not here.
+    The models are loaded when the server starts, not here.
     """
     configure_logging()
     settings = settings or Settings()
@@ -49,7 +51,9 @@ def create_app(
             open_cache(settings) as cache,
             semantic.open_embedder(partial(load_encoder, settings.models_dir)) as embed_query,
         ):
-            app.state.searcher = Searcher(sessions, embed_query, cache)
+            app.state.searcher = Searcher(
+                sessions, embed_query, cache, load_ranker(settings.models_dir)
+            )
             app.state.autocompleter = Autocompleter(sessions, cache)
             yield
 

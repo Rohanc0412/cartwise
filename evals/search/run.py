@@ -1,4 +1,7 @@
-"""Measure every search mode with the evaluation queries and the grades of the LLM judge."""
+"""Measure every search mode with the evaluation queries and the grades of the LLM judge.
+
+The mode reranked ranks each query with the model that was trained without it.
+"""
 
 import argparse
 import asyncio
@@ -6,15 +9,20 @@ import sys
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import override
 
 import asyncpg
 import httpx2
 from cartwise_pipelines.db import connect
+from cartwise_shared.ranking import RERANK_DEPTH
 from pydantic import BaseModel
+from search_api.cache import Cache
 from search_api.main import create_app
-from search_api.search.hybrid import CANDIDATES_PER_SIDE
+from search_api.search.hybrid import CANDIDATES_PER_SIDE, Searcher
+from search_api.search.rerank import Ranker, load_ranker
 from search_api.search.semantic import Encode, load_encoder
 from search_api.settings import Settings
 
@@ -27,7 +35,7 @@ from evals.metrics import (
     recall_at_k,
     zero_result_rate,
 )
-from evals.search import pool
+from evals.search import latency, pool
 from evals.search.agreement import RESULTS, replace_section
 from evals.search.dataset import (
     JUDGMENTS,
@@ -52,6 +60,7 @@ from evals.search.judge import (
     load_prompt,
     not_judged,
 )
+from evals.search.ranker import RankerMetadata, load_out_of_fold
 
 OUTPUT_DIR = Path("evals/results")
 HEADING = "## Search quality (W2.6)"
@@ -60,6 +69,8 @@ NDCG_DEPTH = 10
 RECALL_DEPTH = 50
 RESAMPLES = 1000
 SEED = 26
+# Titles of products whose first words warm up the server before its time is measured.
+WARM_UP_SQL = "SELECT title FROM products ORDER BY md5(id) LIMIT 20"
 
 # The product ids that each mode returned for each query id, best first.
 type Rankings = Mapping[Mode, Mapping[str, Sequence[str]]]
@@ -105,6 +116,16 @@ class SearchSettings(BaseModel):
     timeout_ms: int
 
 
+class RankerInfo(BaseModel):
+    """The models behind the mode reranked."""
+
+    folds: int
+    seed: int
+    judge_prompt: str
+    labels_sha: str
+    trained_pairs: int
+
+
 class SearchReport(BaseModel):
     """Everything in evals/results/search.json."""
 
@@ -116,6 +137,7 @@ class SearchReport(BaseModel):
     judge_prompt: str
     seed: int
     resamples: int
+    ranker: RankerInfo
     catalog_products: int
     judged_pairs: int
     # Queries with more relevant products than RECALL_DEPTH, whose recall cannot reach 1.
@@ -127,29 +149,41 @@ class SearchReport(BaseModel):
 # The searches
 
 
+class NeverHit(Cache):
+    """Asks the real cache, so that this time counts, but never uses its answers."""
+
+    def __init__(self, cache: Cache) -> None:
+        self._cache = cache
+
+    @override
+    async def get(self, key: str) -> None:
+        await self._cache.get(key)
+
+    @override
+    async def set(self, key: str, value: str) -> None:
+        await self._cache.set(key, value)
+
+
 @asynccontextmanager
 async def open_search(
-    settings: Settings, load_encoder: Callable[[Path], Encode] = load_encoder
+    settings: Settings,
+    load_encoder: Callable[[Path], Encode] = load_encoder,
+    load_ranker: Callable[[Path], Ranker | None] = load_ranker,
+    *,
+    cached: bool = True,
 ) -> AsyncIterator[httpx2.AsyncClient]:
     """Run search-api in this process and yield a client for it."""
-    app = create_app(settings, load_encoder)
+    app = create_app(settings, load_encoder, load_ranker)
     async with (
         app.router.lifespan_context(app),
         httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app), base_url="http://search-api"
         ) as client,
     ):
+        if not cached:
+            searcher: Searcher = app.state.searcher
+            app.state.searcher = replace(searcher, cache=NeverHit(searcher.cache))
         yield client
-
-
-async def available_modes(client: httpx2.AsyncClient) -> list[Mode]:
-    """Return the modes that search-api has; one that it does not have yet answers 501."""
-    modes = []
-    for mode in pool.ALL_MODES:
-        response = await client.get("/search", params={"q": "gloves", "mode": mode, "limit": 1})
-        if response.status_code != httpx2.codes.NOT_IMPLEMENTED:
-            modes.append(mode)
-    return modes
 
 
 async def search_all(
@@ -183,9 +217,14 @@ def deepen_pool(
     catalog_products: int,
     version: tuple[str, bool],
     path: Path = POOL,
+    limit: int = RECALL_DEPTH,
 ) -> list[PoolPair]:
-    """Add what the modes found to the pool, and write it only if that changes a pair."""
-    old = read_with_meta(path, PoolMeta, PoolPair)[1] if path.exists() else []
+    """Add what the modes found to the pool, and write it only if that changes a pair.
+
+    `limit` is how many products each mode was asked for. The first line of the pool has the largest
+    one of all runs, and every mode of the pairs.
+    """
+    before, old = read_with_meta(path, PoolMeta, PoolPair) if path.exists() else (None, [])
     found = [
         pair
         for query in queries
@@ -197,8 +236,8 @@ def deepen_pool(
         meta = PoolMeta(
             search_api_commit=commit,
             search_api_modified=modified,
-            modes=list(rankings),
-            limit=RECALL_DEPTH,
+            modes=[m for m in pool.ALL_MODES if any(m in pair.modes for pair in pairs)],
+            limit=max(limit, before.limit if before else 0),
             catalog_products=catalog_products,
             queries=len(queries),
             pairs=len(pairs),
@@ -209,15 +248,21 @@ def deepen_pool(
 
 
 def all_judged(
-    requests: Sequence[Request], judgments: Sequence[Judgment], model: JudgeModel
+    requests: Sequence[Request],
+    judgments: Sequence[Judgment],
+    model: JudgeModel,
+    command: str = "make eval-search",
 ) -> bool:
-    """Tell whether every pair has a grade; if not, print what the missing ones would cost."""
+    """Tell whether every pair has a grade; if not, print what the missing ones would cost.
+
+    `command` is what to run again after grading them.
+    """
     new = not_judged(requests, judgments)
     if not new:
         return True
-    print(f"{len(new):,} of {len(requests):,} pairs are not judged, so nothing was measured")
+    print(f"{len(new):,} of {len(requests):,} pairs are not judged, so {command} stops here")
     print(f"Model {model.name}. Estimated cost: ${estimate_cost(new, model):.2f}")
-    print("Nothing was sent. To grade them: make eval-judge CONFIRM=1, then make eval-search again")
+    print(f"Nothing was sent. To grade them: make eval-judge CONFIRM=1, then {command} again")
     return False
 
 
@@ -329,6 +374,20 @@ def _differences(baseline: Mode, differences: Mapping[Mode, Difference]) -> list
     ]
 
 
+def verdict(difference: Difference) -> str:
+    """Say in one sentence whether reranking is better than hybrid search."""
+    ndcg = difference.ndcg_at_10
+    if ndcg is None:
+        return "**Reranked and hybrid cannot be compared.**"
+    if ndcg.low > 0:
+        result = "Reranked is better than hybrid"
+    elif ndcg.high < 0:
+        result = "Reranked is worse than hybrid"
+    else:
+        result = "Reranked is not measurably better than hybrid: the interval contains 0"
+    return f"**{result}. NDCG@10 {_interval(ndcg, '+')}, paired by query.**"
+
+
 def format_report(report: SearchReport) -> str:
     """Return the text of evals/results/search.md and docs/results.md, without a title."""
     overall, settings = report.overall, report.settings
@@ -346,6 +405,8 @@ def format_report(report: SearchReport) -> str:
         f" {report.catalog_products:,} products, by search-api at commit"
         f" `{report.search_api_commit[:12]}`{changes}.",
         "",
+        verdict(overall.differences["hybrid"]["reranked"]),
+        "",
         "| Mode | NDCG@10 | Recall@50 | MRR | No results |",
         "| --- | --- | --- | --- | --- |",
         *(f"| {mode} | {_cells(result)}" for mode, result in overall.modes.items()),
@@ -356,6 +417,17 @@ def format_report(report: SearchReport) -> str:
             for line in _differences(baseline, differences)
         ),
         "### By type of query",
+        "",
+        "Difference of reranked to hybrid, paired by query:",
+        "",
+        "| Queries | NDCG@10 | Recall@50 |",
+        "| --- | --- | --- |",
+        *(
+            f"| {name.replace('_', ' ')} ({measured.queries}) |"
+            f" {_interval(d.ndcg_at_10, '+')} | {_interval(d.recall_at_50, '+')} |"
+            for name, measured in report.by_type.items()
+            for d in (measured.differences["hybrid"]["reranked"],)
+        ),
         "",
         "| Queries | Mode | NDCG@10 | Recall@50 | MRR | No results |",
         "| --- | --- | --- | --- | --- | --- |",
@@ -373,6 +445,15 @@ def format_report(report: SearchReport) -> str:
         f"- Labels: only the grades of the judge `{report.judge_model}` with prompt"
         f" `{report.judge_prompt}`, {report.judged_pairs:,} pairs. Its agreement with a human is in"
         ' the section "Search evaluation set (W2.5)".',
+        f"- Reranked (W2.7) reorders the first {RERANK_DEPTH} products of hybrid. Its models learn"
+        f" from the same {overall.queries} queries, so each query is ranked by a model that never"
+        f" saw it: {report.ranker.folds} folds, seed {report.ranker.seed}, nearly equal queries in"
+        " one fold, and the settings chosen inside the training queries only. The production model,"
+        " which is trained on all queries, is not measured here.",
+        f"- Since W2.7 the first {RERANK_DEPTH} products of hybrid are judged, not only"
+        f" {RECALL_DEPTH}. More relevant products are known, so the numbers of all modes changed"
+        " compared with W2.6. Recall now favors hybrid and reranked over keyword and semantic,"
+        " whose own deeper results are not judged; reranked and hybrid have the same candidates.",
         f"- Every mode was asked for {RECALL_DEPTH} products, and all of them are judged.",
         "- NDCG uses the grades 0 to 3 as gains and the best order of all judged products as the"
         " ideal. For recall and MRR, a product is relevant from grade 2.",
@@ -408,19 +489,56 @@ def write_results(report: SearchReport) -> str:
     return text
 
 
+async def _measure_latency(
+    settings: Settings, queries: Sequence[Query], titles: Sequence[str]
+) -> dict[Mode, latency.Latency]:
+    """Use a new server for each mode, because it remembers the embeddings of its queries."""
+    warm_up = [" ".join(title.split()[:3]) for title in titles]
+    times: dict[Mode, latency.Latency] = {}
+    for mode in latency.MODES:
+        async with open_search(settings, cached=False) as client:
+            times[mode] = await latency.measure_latency(client, queries, warm_up, mode)
+    return times
+
+
+def write_latency(report: latency.LatencyReport) -> str:
+    """Write the file and the section in docs/results.md; return its text."""
+    text = latency.format_latency(report)
+    latency.save_report(report, OUTPUT_DIR)
+    results = replace_section(RESULTS.read_text(encoding="utf-8"), latency.HEADING, text)
+    RESULTS.write_text(results, encoding="utf-8", newline="\n")
+    return text
+
+
+def ranker_info(metadata: RankerMetadata, model: str, prompt_version: str) -> RankerInfo:
+    """Raise ValueError when the models learned from the grades of another judge."""
+    if (metadata.judge_model, metadata.judge_prompt) != (model, prompt_version):
+        raise ValueError("The models learned from another judge; run make train-search-ranker")
+    return RankerInfo(
+        folds=metadata.folds,
+        seed=metadata.seed,
+        judge_prompt=metadata.judge_prompt,
+        labels_sha=metadata.labels_sha,
+        trained_pairs=metadata.pairs,
+    )
+
+
 async def _run() -> int:
     settings, judge_settings = Settings(), JudgeSettings()
     model, prompt = judge_settings.model(), load_prompt()
     queries = read_lines(QUERIES, Query)
     version = pool.search_api_version()
-    async with open_search(settings) as client:
-        modes = await available_modes(client)
+    ranker, metadata = load_out_of_fold(settings.models_dir, queries)
+    info = ranker_info(metadata, model.name, prompt.version)
+    modes = pool.ALL_MODES
+    async with open_search(settings, load_ranker=lambda _: ranker) as client:
         print(f"Searching {len(queries)} queries in the modes {', '.join(modes)}", flush=True)
         rankings = await search_all(client, queries, modes)
     async with connect() as connection:
         catalog_products = await connection.fetchval("SELECT count(*) FROM products")
         pairs = deepen_pool(rankings, queries, catalog_products, version)
         products = await load_products(connection, [pair.product_id for pair in pairs])
+        titles = [row["title"] for row in await connection.fetch(WARM_UP_SQL)]
     judgments = read_lines(JUDGMENTS, Judgment)
     if not all_judged(build_requests(queries, pairs, products, prompt, model), judgments, model):
         return 1
@@ -445,13 +563,17 @@ async def _run() -> int:
         judge_prompt=prompt.version,
         seed=SEED,
         resamples=RESAMPLES,
+        ranker=info,
         catalog_products=catalog_products,
         judged_pairs=sum(map(len, grades.values())),
         queries_above_depth=sum(number > RECALL_DEPTH for number in relevant),
         overall=overall,
         by_type=by_type,
     )
-    print(write_results(report))
+    print(write_results(report), flush=True)
+    times = await _measure_latency(settings, queries, titles)
+    latency_report = latency.make_report(times, version, catalog_products, len(titles))
+    print(f"\n{latency.HEADING}\n\n{write_latency(latency_report)}")
     return 0
 
 

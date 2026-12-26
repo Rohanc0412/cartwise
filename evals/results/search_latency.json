@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-26",
+  "search_api_commit": "3260a3daf678b0fb41ce1ef71c69d1392a58b200",
+  "search_api_modified": true,
+  "catalog_products": 104853,
+  "budget_ms": 150,
+  "warm_up": 20,
+  "modes": {
+    "hybrid": {
+      "requests": 200,
+      "p50": 46.2,
+      "p95": 53.9,
+      "slowest": 58.5,
+      "degraded": 0
+    },
+    "reranked": {
+      "requests": 200,
+      "p50": 51.6,
+      "p95": 60.4,
+      "slowest": 214.4,
+      "degraded": 0
+    }
+  }
+}

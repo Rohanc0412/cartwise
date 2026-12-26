@@ -20,9 +20,9 @@ class SearchQuery(SearchFilters):
 
     q: QueryText = Field(description="What to look for", examples=["quiet mechanical keyboard"])
     mode: SearchMode = Field(
-        "hybrid",
+        "reranked",
         description="keyword: all words must occur; semantic: closest in meaning; "
-        "hybrid: both, fused; reranked: not available yet",
+        "hybrid: both, fused; reranked: the first 100 of hybrid, reordered by a model",
     )
     limit: int = Field(24, ge=1, le=100, description="Most items on a page")
     offset: int = Field(
@@ -46,7 +46,12 @@ class Scores(BaseModel):
     keyword: SideScore | None = Field(description="Full-text rank of Postgres")
     semantic: SideScore | None = Field(description="Cosine similarity")
     fused: float | None = Field(
-        description="Reciprocal rank fusion; only in hybrid mode", examples=[0.0328]
+        description="Reciprocal rank fusion; only in the modes hybrid and reranked",
+        examples=[0.0328],
+    )
+    reranked: float | None = Field(
+        description="Score of the ranking model; only in reranked mode, for the first 100 products",
+        examples=[1.27],
     )
 
 
@@ -121,7 +126,8 @@ class SearchResults(BaseModel):
     facets: Facets | None = Field(description="null when counting took too long")
     degraded: bool = Field(
         description="Something took too long: one side of a hybrid search, so only the other one "
-        "counts for the items or the facets, or all of the facets, which are then null"
+        "counts for the items or the facets, or all of the facets, which are then null. Or the "
+        "mode reranked had no model or took too long, so the order is that of hybrid"
     )
 
 
