@@ -13,9 +13,10 @@ NPM := cd "$$PWD" && npm --prefix storefront
 .DEFAULT_GOAL := help
 .PHONY: help setup check lint lint-python lint-storefront typecheck typecheck-python \
 	typecheck-storefront test test-python test-storefront test-images test-commerce test-search \
-	test-pipelines build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
+	test-pipelines test-evals build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
 	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample \
-	index embeddings-sanity eval-pool eval-judge label eval-agreement gen-client check-client test-e2e ui-shots
+	index embeddings-sanity eval-pool eval-judge label eval-agreement eval-search \
+	gen-client check-client test-e2e ui-shots
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -72,6 +73,9 @@ test-search: ## Run the search-api tests; ARGS goes to pytest
 
 test-pipelines: ## Run the pipelines tests; ARGS goes to pytest
 	uv run pytest pipelines $(ARGS)
+
+test-evals: ## Run the evals tests; ARGS goes to pytest
+	uv run pytest evals $(ARGS)
 
 test-e2e: ## Run the browser tests; ARGS goes to Playwright, for example: ARGS=design.spec.ts
 	$(NPM) run test:e2e -- $(ARGS)
@@ -162,3 +166,7 @@ label: ## Open the page to grade search results by hand, on http://127.0.0.1:810
 
 eval-agreement: ## Compare the grades of the LLM and the human; writes docs/results.md
 	uv run python -m evals.search.agreement
+
+# Never calls the LLM: when pairs have no grade, it stops and says what grading them would cost.
+eval-search: ## Measure the quality of every search mode; writes evals/results and docs/results.md
+	uv run python -m evals.search.run
