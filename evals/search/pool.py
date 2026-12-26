@@ -23,6 +23,7 @@ from evals.search.dataset import (
 
 SEARCH_URL = "http://127.0.0.1:8102/search"
 MODES: tuple[Mode, ...] = ("keyword", "semantic", "hybrid")
+ALL_MODES: tuple[Mode, ...] = (*MODES, "reranked")
 LIMIT = 20
 ATTEMPTS = 5
 # Few at a time: a busy search-api runs into its time limits and then returns less.
@@ -42,11 +43,27 @@ def merge(query_id: str, results: Mapping[Mode, Sequence[str]]) -> list[PoolPair
     ]
 
 
-async def fetch(client: httpx2.AsyncClient, text: str, mode: Mode) -> tuple[list[str], bool]:
+def extend(pairs: Sequence[PoolPair], found: Sequence[PoolPair]) -> list[PoolPair]:
+    """Return the pool with the pairs that were found; no old pair and no mode of one is lost."""
+    by_query: dict[str, dict[str, set[Mode]]] = {}
+    for pair in (*pairs, *found):
+        by_query.setdefault(pair.query_id, {}).setdefault(pair.product_id, set()).update(pair.modes)
+    return [
+        PoolPair(
+            query_id=query_id, product_id=product_id, modes=[m for m in ALL_MODES if m in modes]
+        )
+        for query_id, products in by_query.items()
+        for product_id, modes in sorted(products.items())
+    ]
+
+
+async def fetch(
+    client: httpx2.AsyncClient, text: str, mode: Mode, limit: int = LIMIT
+) -> tuple[list[str], bool]:
     """Search, again when it took too long. Return the product ids and whether it stayed cut off."""
     product_ids: list[str] = []
     for _ in range(ATTEMPTS):
-        response = await client.get(SEARCH_URL, params={"q": text, "mode": mode, "limit": LIMIT})
+        response = await client.get(SEARCH_URL, params={"q": text, "mode": mode, "limit": limit})
         if response.status_code == httpx2.codes.GATEWAY_TIMEOUT:
             continue
         body = response.raise_for_status().json()
@@ -77,15 +94,22 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def search_api_version() -> tuple[str, bool]:
+    """Return the git commit, and whether the code of search-api has changes that are not in it."""
+    changes = git("status", "--porcelain", "--", "search-api/src", "shared/src")
+    return git("rev-parse", "HEAD"), bool(changes)
+
+
 async def _run() -> PoolMeta:
     queries = read_lines(QUERIES, Query)
     async with connect() as connection:
         catalog_products = await connection.fetchval("SELECT count(*) FROM products")
     async with httpx2.AsyncClient(timeout=30) as client:
         pairs, degraded = await build_pool(client, queries)
+    commit, modified = search_api_version()
     meta = PoolMeta(
-        search_api_commit=git("rev-parse", "HEAD"),
-        search_api_modified=bool(git("status", "--porcelain", "--", "search-api", "shared")),
+        search_api_commit=commit,
+        search_api_modified=modified,
         modes=list(MODES),
         limit=LIMIT,
         catalog_products=catalog_products,

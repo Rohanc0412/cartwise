@@ -237,8 +237,8 @@ def format_section(
         "",
         *tables,
         "- Weighted kappa is Cohen's kappa with quadratic weights: 1 is perfect, 0 is chance.",
-        "- The human graded a random sample of the pool, stratified by query type"
-        " (`evals/search/human_sample.jsonl`).",
+        "- The human graded a random sample of the first 20 results per mode, stratified by query"
+        " type (`evals/search/human_sample.jsonl`).",
         *between,
         "",
         "Biggest disagreements:",

@@ -1,7 +1,9 @@
+import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
 
+import anthropic
 import httpx2
 import pytest
 from pydantic import SecretStr
@@ -89,7 +91,7 @@ def test_only_confirm_creates_a_client(
         created.append(model.name)
         return FakeClient()
 
-    def fake_run(*args: object) -> int:
+    def fake_run(*args: object, **_: object) -> int:
         received.append(args[3])
         return 0
 
@@ -183,6 +185,95 @@ def test_a_judgment_stores_the_model_and_the_prompt(
     judgment = read_lines(tmp_path / "judgments.jsonl", Judgment)[0]
     assert (judgment.model, judgment.prompt_version) == ("claude-haiku-4-5", "v1-test")
     assert (judgment.grade, judgment.reason, judgment.temperature) == (3, "It fits", 0.0)
+
+
+# The rate limit
+
+
+class FakeTime:
+    """A clock that only sleeping moves on."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def clock(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        await asyncio.sleep(0)
+
+
+def api_error(status: int, headers: dict[str, str]) -> anthropic.APIStatusError:
+    request = httpx2.Request("POST", "https://api.example.test/v1/messages")
+    response = httpx2.Response(status, headers=headers, request=request)
+    kind = anthropic.RateLimitError if status == 429 else anthropic.APIStatusError
+    return kind("error", response=response, body=None)
+
+
+class LimitedClient(FakeClient):
+    """Notes when each request starts, and fails the first ones with the given errors."""
+
+    def __init__(self, time: FakeTime, *errors: anthropic.APIError) -> None:
+        super().__init__()
+        self.starts: list[float] = []
+        self._time = time
+        self._errors = list(errors)
+
+    async def ask(self, model: JudgeModel, system: str, user: str) -> Reply:
+        self.starts.append(self._time.now)
+        if self._errors:
+            raise self._errors.pop(0)
+        return await super().ask(model, system, user)
+
+
+async def test_a_rate_limit_stops_all_requests_for_the_time_the_api_asks(
+    requests: list[Request], tmp_path: Path
+) -> None:
+    time = FakeTime()
+    client = LimitedClient(time, api_error(429, {"retry-after": "17"}))
+    # So large a budget that only the error makes the requests wait.
+    pacer = judge.Pacer(10**12, time.clock, time.sleep)
+    path = tmp_path / "judgments.jsonl"
+
+    judgments, failed, cost = await judge.judge(requests, client, MODEL, "v1", path, pacer)
+
+    assert client.starts[0] == 0
+    assert client.starts[1:] == pytest.approx([17, 17], abs=0.01)
+    assert (len(judgments), failed) == (2, [])
+    assert {j.product_id for j in read_lines(path, Judgment)} == {"A", "B"}
+    # The refused request costs nothing.
+    assert cost == pytest.approx(0.003)
+
+
+async def test_the_requests_stay_under_the_budget_of_tokens(
+    requests: list[Request], tmp_path: Path
+) -> None:
+    time = FakeTime()
+    client = LimitedClient(time)
+    pacer = judge.Pacer(10_000, time.clock, time.sleep)
+    many = requests * 20
+
+    await judge.judge(many, client, MODEL, "v1", tmp_path / "judgments.jsonl", pacer)
+
+    # 40 requests used 1,000 tokens each, more than their estimates: 10 per minute fit.
+    assert len(client.starts) == 40
+    assert client.starts[-1] == pytest.approx(39 * 6, abs=6)
+    for start in client.starts:
+        assert sum(start <= other < start + 60 for other in client.starts) <= 11
+
+
+def test_only_temporary_errors_are_retried() -> None:
+    connection = anthropic.APIConnectionError(request=httpx2.Request("POST", "https://a.test"))
+
+    assert judge.retry_delay(api_error(429, {"retry-after": "17"}), 0) == 17
+    # Without a time from the API, the wait doubles up to a limit.
+    assert judge.retry_delay(api_error(429, {}), 2) == 4
+    assert judge.retry_delay(api_error(529, {}), 7) == judge.MAX_BACKOFF_SECONDS
+    assert judge.retry_delay(connection, 0) == 1
+    assert judge.retry_delay(api_error(401, {}), 0) is None
+    assert judge.retry_delay(api_error(429, {"x-should-retry": "false"}), 0) is None
+    assert judge.retry_delay(api_error(429, {"retry-after": "17"}), judge.MAX_RETRIES) is None
 
 
 @pytest.mark.parametrize("name", MODELS)

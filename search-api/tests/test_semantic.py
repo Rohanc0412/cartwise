@@ -251,16 +251,20 @@ async def test_a_narrow_filter_returns_all_its_matches(crowded_settings: Setting
     assert set(found) == SMALL_CATEGORY_IDS
 
 
-@pytest.mark.parametrize(("iterative_scan", "enough"), [("relaxed_order", True), ("off", False)])
+@pytest.mark.parametrize(("iterative_scan", "goes_on"), [("relaxed_order", True), ("off", False)])
 async def test_the_index_scan_goes_on_until_the_filter_has_all_matches(
     crowded_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     iterative_scan: str,
     *,
-    enough: bool,
+    goes_on: bool,
 ) -> None:
-    """Force the index, which broad filters use. A scan that ends early, here because it is not
-    iterative, is followed by an exact search, so a filter never loses all its matches."""
+    """Force the index, which broad filters use. A scan that finds too few is followed by an exact
+    search, so a filter never loses its matches.
+
+    A scan that is not iterative finds none here. An iterative one goes on and finds most or all:
+    the index is built with random numbers, and sometimes the scan cannot reach every product.
+    """
     assert semantic.SCAN_SETTINGS["hnsw.iterative_scan"] == "relaxed_order"
     monkeypatch.setitem(semantic.SCAN_SETTINGS, "hnsw.iterative_scan", iterative_scan)
     monkeypatch.setattr(semantic, "EXACT_LIMIT", 0)
@@ -285,9 +289,11 @@ async def test_the_index_scan_goes_on_until_the_filter_has_all_matches(
                 f"EXPLAIN (COSTS OFF) {statement}", parameters
             )
         )
+        scanned = len((await connection.exec_driver_sql(statement, parameters)).all())
 
     assert "Index Scan using ix_products_embedding" in plan, plan
-    assert len(searches) == (1 if enough else 2)
+    assert (scanned > 0) == goes_on
+    assert len(searches) == (1 if scanned == len(SMALL_CATEGORY_IDS) else 2)
     assert {hit.product_id for hit in hits} == SMALL_CATEGORY_IDS
 
 

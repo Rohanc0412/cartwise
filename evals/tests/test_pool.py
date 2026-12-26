@@ -59,3 +59,23 @@ async def test_an_error_of_the_search_stops_the_pool() -> None:
     async with httpx2.AsyncClient(transport=transport) as client:
         with pytest.raises(httpx2.HTTPStatusError):
             await pool.build_pool(client, [QUERY])
+
+
+def test_extending_the_pool_keeps_every_old_pair() -> None:
+    old = [
+        PoolPair(query_id="head-02", product_id="B", modes=["semantic"]),
+        PoolPair(query_id="head-01", product_id="Z", modes=["keyword"]),
+    ]
+    found = [
+        PoolPair(query_id="head-02", product_id="A", modes=["hybrid"]),
+        PoolPair(query_id="head-02", product_id="B", modes=["keyword", "semantic"]),
+        PoolPair(query_id="head-03", product_id="A", modes=["keyword"]),
+    ]
+
+    assert pool.extend(old, found) == [
+        PoolPair(query_id="head-02", product_id="A", modes=["hybrid"]),
+        PoolPair(query_id="head-02", product_id="B", modes=["keyword", "semantic"]),
+        PoolPair(query_id="head-01", product_id="Z", modes=["keyword"]),
+        PoolPair(query_id="head-03", product_id="A", modes=["keyword"]),
+    ]
+    assert pool.extend(old, []) == old

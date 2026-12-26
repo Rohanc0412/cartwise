@@ -5,7 +5,8 @@ import asyncio
 import hashlib
 import json
 import sys
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -13,7 +14,7 @@ from typing import Any, Protocol
 import anthropic
 import asyncpg
 from cartwise_pipelines.db import connect
-from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
+from pydantic import BaseModel, ConfigDict, PositiveInt, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from evals.search.dataset import (
@@ -36,8 +37,11 @@ from evals.search.dataset import (
 
 PROMPT_LABEL = "v1"
 CONCURRENT_REQUESTS = 8
-# The SDK waits as long as the API asks for between attempts.
 MAX_RETRIES = 8
+# The longest wait before a retry when the API does not say how long to wait.
+MAX_BACKOFF_SECONDS = 60.0
+# The API allows 500,000 input tokens per minute; the rest is room for wrong estimates.
+TOKENS_PER_MINUTE = 400_000
 MAX_OUTPUT_TOKENS = 2000
 
 INSTRUCTIONS = """
@@ -93,6 +97,7 @@ class JudgeSettings(BaseSettings):
 
     anthropic_api_key: SecretStr | None = None
     judge_model: str = "claude-haiku-5-5"
+    judge_tokens_per_minute: PositiveInt = TOKENS_PER_MINUTE
 
     def model(self) -> JudgeModel:
         if self.judge_model not in MODELS:
@@ -142,7 +147,8 @@ class AnthropicClient:
         headers = {"anthropic-version": model.api_version} if model.api_version else None
         self._client = anthropic.AsyncAnthropic(
             api_key=api_key.get_secret_value(),
-            max_retries=MAX_RETRIES,
+            # judge() retries, because a rate limit has to stop all requests and not only one.
+            max_retries=0,
             timeout=120,
             default_headers=headers,
         )
@@ -243,21 +249,110 @@ def not_judged(requests: Sequence[Request], judgments: Sequence[Judgment]) -> li
     return [r for r in requests if (r.query_id, r.product_id, r.sha) not in known]
 
 
-def estimate_cost(requests: Sequence[Request], model: JudgeModel) -> float:
-    """Return the expected cost in dollars, from the length of the texts."""
+def estimate_input_tokens(requests: Sequence[Request], model: JudgeModel) -> int:
+    """Return the expected number of input tokens, from the length of the texts."""
     schema = len(json.dumps(SCHEMA))
     characters = sum(len(r.system) + len(r.user) + schema for r in requests)
-    input_tokens = round(characters / model.characters_per_token)
-    return model.cost(input_tokens, len(requests) * model.expected_output_tokens)
+    return round(characters / model.characters_per_token)
+
+
+def estimate_cost(requests: Sequence[Request], model: JudgeModel) -> float:
+    """Return the expected cost in dollars, from the length of the texts."""
+    output_tokens = len(requests) * model.expected_output_tokens
+    return model.cost(estimate_input_tokens(requests, model), output_tokens)
+
+
+class Pacer:
+    """Spreads the requests evenly over time, so that they stay under a budget of tokens per minute.
+
+    All requests share one pacer: each start moves the next one back by the time that its tokens
+    take up in the budget.
+    """
+
+    def __init__(
+        self,
+        tokens_per_minute: int,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._seconds_per_token = 60 / tokens_per_minute
+        self._clock = clock
+        self._sleep = sleep
+        self._next_start = clock()
+        self._turn = asyncio.Lock()
+
+    async def wait(self, tokens: int) -> None:
+        """Wait until a request with this many input tokens may start."""
+        async with self._turn:
+            # Look again after each sleep, because a pause can begin in the meantime.
+            while (left := self._next_start - self._clock()) > 0:
+                await self._sleep(left)
+            self._next_start = self._clock() + tokens * self._seconds_per_token
+
+    def correct(self, tokens: int) -> None:
+        """Add the tokens that a request used above its estimate; negative if it used fewer."""
+        self._next_start += tokens * self._seconds_per_token
+
+    def pause(self, seconds: float) -> None:
+        """Start no request for this long."""
+        self._next_start = max(self._next_start, self._clock() + seconds)
+
+
+def retry_delay(error: anthropic.APIError, attempt: int) -> float | None:
+    """Return the seconds to wait before the next attempt, or None if there should be none.
+
+    That is the time that the API asks for, or else one that doubles with every attempt. The errors
+    worth another attempt are those that the SDK would retry.
+    """
+    backoff = min(2.0**attempt, MAX_BACKOFF_SECONDS)
+    if attempt >= MAX_RETRIES:
+        return None
+    if isinstance(error, anthropic.APIConnectionError):
+        return backoff
+    if not isinstance(error, anthropic.APIStatusError):
+        return None
+    headers = error.response.headers
+    temporary = error.status_code in (408, 409, 429) or error.status_code >= 500
+    if headers.get("x-should-retry", str(temporary).lower()) != "true":
+        return None
+    try:
+        return max(float(headers["retry-after"]), 0.0)
+    except (KeyError, ValueError):
+        return backoff
+
+
+async def _ask(client: Client, model: JudgeModel, request: Request, pacer: Pacer) -> Reply:
+    """Send one request when the budget allows it, and again after a temporary error."""
+    tokens = estimate_input_tokens([request], model)
+    attempt = 0
+    while True:
+        await pacer.wait(tokens)
+        try:
+            reply = await client.ask(model, request.system, request.user)
+        except anthropic.APIError as error:
+            delay = retry_delay(error, attempt)
+            if delay is None:
+                raise
+            print(f"{type(error).__name__}: next request in {delay:.0f} s", flush=True)
+            pacer.pause(delay)
+            attempt += 1
+        else:
+            pacer.correct(reply.input_tokens - tokens)
+            return reply
 
 
 async def judge(
-    requests: Sequence[Request], client: Client, model: JudgeModel, version: str, path: Path
+    requests: Sequence[Request],
+    client: Client,
+    model: JudgeModel,
+    version: str,
+    path: Path,
+    pacer: Pacer,
 ) -> tuple[list[Judgment], list[tuple[Request, str]], float]:
     """Grade every request and save each grade at once.
 
     Return the judgments, the requests without a usable answer, and the cost of both. An error of
-    the API stops the run; the grades until then are saved.
+    the API that stays after the retries stops the run; the grades until then are saved.
     """
     judgments: list[Judgment] = []
     failed: list[tuple[Request, str]] = []
@@ -267,7 +362,7 @@ async def judge(
     async def work() -> None:
         nonlocal cost
         for request in waiting:
-            reply = await client.ask(model, request.system, request.user)
+            reply = await _ask(client, model, request, pacer)
             cost += model.cost(reply.input_tokens, reply.output_tokens)
             try:
                 answer = Answer.model_validate_json(reply.text or "")
@@ -317,6 +412,7 @@ def run(
     client: Client | None,
     path: Path = JUDGMENTS,
     reports: Path = REPORTS_DIR,
+    tokens_per_minute: int = TOKENS_PER_MINUTE,
 ) -> int:
     """Print the plan, and grade the new pairs when there is a client. Return the exit code."""
     saved = read_lines(path, Judgment)
@@ -331,7 +427,11 @@ def run(
     failed: list[tuple[Request, str]] = []
     cost = 0.0
     if new:
-        judgments, failed, cost = asyncio.run(judge(new, client, model, prompt.version, path))
+        print(f"At most {tokens_per_minute:,} input tokens per minute")
+        pacer = Pacer(tokens_per_minute)
+        judgments, failed, cost = asyncio.run(
+            judge(new, client, model, prompt.version, path, pacer)
+        )
     everything = [*saved, *judgments]
     report = JudgeReport(
         model=model.name,
@@ -358,8 +458,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--confirm", action="store_true", help="call the API, which costs money")
     confirmed = parser.parse_args().confirm
-    settings = JudgeSettings()
     try:
+        settings = JudgeSettings()
         model = settings.model()
         queries, pairs, products = asyncio.run(_load())
     except FileNotFoundError:
@@ -377,7 +477,13 @@ def main() -> int:
     prompt = load_prompt()
     requests = build_requests(queries, pairs, products, prompt, model)
     try:
-        return run(requests, prompt, model, client)
+        return run(
+            requests,
+            prompt,
+            model,
+            client,
+            tokens_per_minute=settings.judge_tokens_per_minute,
+        )
     except* anthropic.APIError as group:
         # The message of the API; it never contains the key.
         first = group.exceptions[0]
