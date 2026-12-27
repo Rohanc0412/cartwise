@@ -137,7 +137,8 @@ export interface components {
         /**
          * Facets
          * @description How many products each filter value has. A count is a lower bound: choosing the value returns
-         *     at least that many products, never fewer, because the search then looks for more of them.
+         *     at least that many products, never fewer, because the search then looks for more of them. Only
+         *     a sort other than relevance returns fewer: see `sort_depth`.
          *
          *     Each facet ignores its own active filter, so its other values keep their counts.
          */
@@ -198,6 +199,8 @@ export interface components {
             count: number;
         };
         PriceLimit: number | string;
+        /** @enum {string} */
+        ProductOrder: "price_asc" | "price_desc" | "rating";
         QueryText: string;
         /**
          * RatingFacet
@@ -292,14 +295,21 @@ export interface components {
              * @description Products on all pages; a search ranks a limited number
              */
             total: number;
+            /**
+             * Sort Depth
+             * @description Set when a sort left out matches: only this many of the most relevant ones are sorted and in `total`. null when nothing was left out, or with sort=relevance
+             * @example 100
+             */
+            sort_depth: number | null;
             /** @description null when counting took too long */
             facets: components["schemas"]["Facets"] | null;
             /**
              * Degraded
-             * @description Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null. Or the mode reranked had no model or took too long, so the order is that of hybrid
+             * @description Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null. Or the mode reranked had no model or took too long, so the order is that of hybrid. Or sorting took too long, so the order is that of relevance
              */
             degraded: boolean;
         };
+        SearchSort: "relevance" | components["schemas"]["ProductOrder"];
         /**
          * SideScore
          * @description Place of a product in one ranking.
@@ -362,6 +372,8 @@ export interface operations {
                 q: components["schemas"]["QueryText"];
                 /** @description keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: the first 100 of hybrid, reordered by a model */
                 mode?: components["schemas"]["SearchMode"];
+                /** @description relevance: the order of the mode; the others return only the most relevant products (100 by default), sorted; the facets still count all that were found */
+                sort?: components["schemas"]["SearchSort"];
                 /** @description Most items on a page */
                 limit?: number;
                 /** @description Items to skip; `total` is the number of items on all pages */

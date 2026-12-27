@@ -26,6 +26,7 @@ from search_api.search.products import (
     load_category_ids,
     load_products,
     load_ranking_facts,
+    sort_products,
 )
 from search_api.search.query import parse_query, wanted_text
 from search_api.search.rerank import Ranker, rerank
@@ -45,8 +46,8 @@ logger = logging.getLogger(__name__)
 # The candidate set: the best 500 products of each side that pass the exclusions and all filters.
 # Hybrid mode fuses both sides, so it has at most 1,000 candidates; keyword and semantic mode 500.
 # Reranked mode has the candidates of hybrid mode, and reorders the first RERANK_DEPTH. The pages
-# and `total` cover this set. The filters apply inside the searches, so that a filter which does not
-# fit the query still finds its products.
+# and `total` cover this set, or with a sort only its most relevant products. The filters apply
+# inside the searches, so that a filter which does not fit the query still finds its products.
 #
 # A facet without an active filter counts over the same set. A facet with one counts over the
 # candidates of another search without its own filter, so that its other values stay visible.
@@ -100,7 +101,8 @@ class Order:
 
     ranking: Sequence[str]
     scores: Mapping[str, float]  # Of the ranking model, for the products that it saw.
-    incomplete: bool = False  # The model should have run but did not.
+    incomplete: bool = False  # The model or the sort should have run but did not.
+    sort_depth: int | None = None  # Set when a sort left out all but this many products.
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,7 @@ class Searcher:
     embed_query: EmbedQuery
     cache: Cache
     ranker: Ranker | None  # None if there is no usable model.
+    sort_depth: int  # How many of the most relevant products a sort returns.
 
     async def search(self, query: SearchQuery) -> SearchResults:
         """Raise SearchTimeout when no side answers in time, or loading the products takes long."""
@@ -146,10 +149,10 @@ class Searcher:
             )
 
         if cached:
-            items, unranked = await self._load_items(query, found)
+            items, order = await self._load_items(query, found)
             facets: Facets | None = Facets.model_validate_json(cached)
         else:
-            (items, unranked), facets = await asyncio.gather(
+            (items, order), facets = await asyncio.gather(
                 self._load_items(query, found), self._count(query, rows, others)
             )
         incomplete = found.incomplete or any(
@@ -159,9 +162,10 @@ class Searcher:
             await self.cache.set(key, facets.model_dump_json())
         return SearchResults(
             items=items,
-            total=len(found.ranking),
+            total=len(order.ranking),
+            sort_depth=order.sort_depth,
             facets=facets,
-            degraded=incomplete or unranked or facets is None,
+            degraded=incomplete or order.incomplete or facets is None,
         )
 
     async def _find(
@@ -218,12 +222,38 @@ class Searcher:
 
     async def _load_items(
         self, query: SearchQuery, found: Candidates
-    ) -> tuple[list[SearchItem], bool]:
-        """Return the page, and whether the model should have ordered it but did not."""
+    ) -> tuple[list[SearchItem], Order]:
+        """Return the page and the order that it is from."""
         order = await self._order(query, found)
-        return await self._load_page(query, found, order), order.incomplete
+        return await self._load_page(query, found, order), order
 
     async def _order(self, query: SearchQuery, found: Candidates) -> Order:
+        """Sort only the most relevant products and leave out the others: among all candidates,
+        those that match loosely would often come first."""
+        relevance = await self._order_by_relevance(query, found)
+        if query.sort == "relevance":
+            return relevance
+        first = relevance.ranking[: self.sort_depth]
+        sort_depth = self.sort_depth if len(relevance.ranking) > self.sort_depth else None
+        try:
+            async with self.sessions() as session:
+                ordered = await sort_products(session, first, query.sort)
+        except SearchTimeout:
+            logger.warning("sorting timed out")
+            # Left out here too, so that the total is the same on every page.
+            return Order(first, relevance.scores, incomplete=True, sort_depth=sort_depth)
+        # Products that were deleted since the search; _load_page leaves them out.
+        deleted = set(first).difference(ordered)
+        return Order(
+            [*ordered, *deleted],
+            relevance.scores,
+            # The model only reorders the first RERANK_DEPTH. When all of them are sorted anyway,
+            # the result is the same without it.
+            incomplete=relevance.incomplete and self.sort_depth < RERANK_DEPTH,
+            sort_depth=sort_depth,
+        )
+
+    async def _order_by_relevance(self, query: SearchQuery, found: Candidates) -> Order:
         ranking = found.ranking
         if query.mode != "reranked":
             return Order(ranking, {})

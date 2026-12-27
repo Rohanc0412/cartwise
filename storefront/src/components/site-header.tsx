@@ -1,12 +1,13 @@
-import { SearchIcon, ShoppingCartIcon } from "lucide-react";
+import { ShoppingCartIcon } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { CategoryMenu } from "@/components/category-menu";
+import { HeaderSearch } from "@/components/header-search";
+import { SearchForm } from "@/components/search-form";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getMenuCategories } from "@/lib/catalog";
 import type { CategoryNode } from "@/lib/categories";
@@ -23,28 +24,6 @@ async function Categories() {
   return <CategoryMenu categories={categories} />;
 }
 
-function SearchForm() {
-  // The results page arrives with step W2.8.
-  return (
-    <form
-      action="/search"
-      role="search"
-      className="order-last flex w-full gap-2 lg:order-none lg:w-auto lg:flex-1"
-    >
-      <Input
-        type="search"
-        name="q"
-        required
-        aria-label="Search products"
-        placeholder="Search products"
-      />
-      <Button type="submit" variant="secondary" size="icon" aria-label="Search">
-        <SearchIcon aria-hidden />
-      </Button>
-    </form>
-  );
-}
-
 export function SiteHeader() {
   return (
     <header className="border-b">
@@ -58,7 +37,10 @@ export function SiteHeader() {
         <Suspense fallback={<Skeleton className="size-10 lg:w-32" />}>
           <Categories />
         </Suspense>
-        <SearchForm />
+        {/* The address of a page with an id is not known when the header is built. */}
+        <Suspense fallback={<SearchForm />}>
+          <HeaderSearch />
+        </Suspense>
         <div className="order-2 ml-auto flex items-center gap-2 lg:order-none lg:ml-0">
           <div className="hidden sm:block">
             <ThemeToggle />

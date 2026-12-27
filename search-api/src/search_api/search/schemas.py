@@ -5,9 +5,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from search_api.search.products import SearchFilters
+from search_api.search.products import ProductOrder, SearchFilters
 
 type SearchMode = Literal["keyword", "semantic", "hybrid", "reranked"]
+type SearchSort = Literal["relevance"] | ProductOrder
 # Postgres cannot store the character NUL.
 type QueryText = Annotated[
     str,
@@ -23,6 +24,11 @@ class SearchQuery(SearchFilters):
         "reranked",
         description="keyword: all words must occur; semantic: closest in meaning; "
         "hybrid: both, fused; reranked: the first 100 of hybrid, reordered by a model",
+    )
+    sort: SearchSort = Field(
+        "relevance",
+        description="relevance: the order of the mode; the others return only the most "
+        "relevant products (100 by default), sorted; the facets still count all that were found",
     )
     limit: int = Field(24, ge=1, le=100, description="Most items on a page")
     offset: int = Field(
@@ -105,7 +111,8 @@ class RatingFacet(BaseModel):
 
 class Facets(BaseModel):
     """How many products each filter value has. A count is a lower bound: choosing the value returns
-    at least that many products, never fewer, because the search then looks for more of them.
+    at least that many products, never fewer, because the search then looks for more of them. Only
+    a sort other than relevance returns fewer: see `sort_depth`.
 
     Each facet ignores its own active filter, so its other values keep their counts.
     """
@@ -123,11 +130,17 @@ class SearchResults(BaseModel):
 
     items: list[SearchItem]
     total: int = Field(description="Products on all pages; a search ranks a limited number")
+    sort_depth: int | None = Field(
+        description="Set when a sort left out matches: only this many of the most relevant ones "
+        "are sorted and in `total`. null when nothing was left out, or with sort=relevance",
+        examples=[100],
+    )
     facets: Facets | None = Field(description="null when counting took too long")
     degraded: bool = Field(
         description="Something took too long: one side of a hybrid search, so only the other one "
         "counts for the items or the facets, or all of the facets, which are then null. Or the "
-        "mode reranked had no model or took too long, so the order is that of hybrid"
+        "mode reranked had no model or took too long, so the order is that of hybrid. Or sorting "
+        "took too long, so the order is that of relevance"
     )
 
 

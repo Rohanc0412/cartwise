@@ -4,7 +4,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from cartwise_shared.embeddings import EMBEDDING
 from pgvector.sqlalchemy import VECTOR
@@ -49,6 +49,18 @@ IMAGES = table(
 )
 
 QUERY_CANCELED = "57014"  # The SQLSTATE of a statement that ran into statement_timeout.
+
+type ProductOrder = Literal["price_asc", "price_desc", "rating"]
+# The same orders as in commerce-api; the id makes them total, so pages never overlap.
+ORDERS: dict[ProductOrder, tuple[ColumnElement[Any], ...]] = {
+    "price_asc": (PRODUCTS.c.price, PRODUCTS.c.id),
+    "price_desc": (PRODUCTS.c.price.desc(), PRODUCTS.c.id.desc()),
+    "rating": (
+        PRODUCTS.c.average_rating.desc(),
+        PRODUCTS.c.rating_count.desc(),
+        PRODUCTS.c.id.desc(),
+    ),
+}
 
 type RowId = Annotated[int, Field(ge=1, lt=2**31)]
 type PriceLimit = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
@@ -122,6 +134,19 @@ async def filter_conditions(
     if filters.min_rating is not None:
         conditions.append(PRODUCTS.c.average_rating >= filters.min_rating)
     return conditions
+
+
+async def sort_products(
+    session: AsyncSession, ids: Sequence[str], order: ProductOrder
+) -> list[str]:
+    """Return the ids in another order. Raise SearchTimeout like the searches do."""
+    statement = (
+        select(PRODUCTS.c.id)
+        .where(PRODUCTS.c.id == any_(literal(list(ids), ARRAY(Text))))
+        .order_by(*ORDERS[order])
+    )
+    with raise_search_timeout():
+        return list(await session.scalars(statement))
 
 
 async def load_products(session: AsyncSession, ids: Sequence[str]) -> dict[str, Row[Any]]:

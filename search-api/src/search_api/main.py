@@ -52,7 +52,11 @@ def create_app(
             semantic.open_embedder(partial(load_encoder, settings.models_dir)) as embed_query,
         ):
             app.state.searcher = Searcher(
-                sessions, embed_query, cache, load_ranker(settings.models_dir)
+                sessions,
+                embed_query,
+                cache,
+                load_ranker(settings.models_dir),
+                settings.search_sort_depth,
             )
             app.state.autocompleter = Autocompleter(sessions, cache)
             yield

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # Candidates of the HNSW index; more find more of the nearest products but take longer.
     # docs/results.md has the measurements. pgvector allows at most 1000.
     search_ef_search: int = Field(1000, ge=1, le=1000)
+    # How many of the most relevant products a sort by price or rating returns. Without a limit,
+    # cheap products that match only loosely would come first.
+    search_sort_depth: int = Field(100, ge=1)
     # Where the embedding model is; a missing one is downloaded to it.
     models_dir: Path = Path("models")
 
