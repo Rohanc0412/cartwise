@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { CommandPalette } from "@/components/command-palette";
 import { QueryProvider } from "@/components/query-provider";
 import { SiteHeader } from "@/components/site-header";
 
@@ -30,6 +31,7 @@ export function StoreFrame({ children }: { children: ReactNode }) {
           </p>
         </div>
       </footer>
+      <CommandPalette />
     </QueryProvider>
   );
 }

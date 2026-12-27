@@ -7,6 +7,7 @@ import { Breadcrumb } from "@/components/breadcrumb";
 import { CategoryTile, CategoryTileSkeleton } from "@/components/category-tile";
 import { EmptyState } from "@/components/empty-state";
 import { Field } from "@/components/field";
+import { HighlightedText } from "@/components/highlighted-text";
 import { PhotoGallery } from "@/components/photo-gallery";
 import { Price } from "@/components/price";
 import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
@@ -25,12 +26,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   DialogDemo,
   ErrorStateDemo,
+  FilterChipDemo,
   LoadingButtonDemo,
   LoadMoreDemo,
   OptionSelectDemo,
   PopoverDemo,
   QuantityDemo,
   RetryingStateDemo,
+  SearchComboboxDemo,
   SheetDemo,
   SortSelect,
   ToastDemo,
@@ -51,6 +54,9 @@ const SECTIONS = [
   "Select",
   "Checkbox",
   "Badge",
+  "Filter chip",
+  "Search suggestions",
+  "Highlighted text",
   "Price",
   "Rating stars",
   "Product card",
@@ -389,6 +395,26 @@ export default function DesignPage() {
             <Badge variant="destructive">Sold out</Badge>
             <Badge variant="sale">25% off</Badge>
           </div>
+        </Section>
+
+        <Section title="Filter chip" note="An active filter. The whole chip is the button that removes it.">
+          <FilterChipDemo />
+        </Section>
+
+        <Section
+          title="Search suggestions"
+          note="In the header and in the command palette, Ctrl+K or ⌘K. The focus stays in the input; the arrow keys move the highlight."
+        >
+          <SearchComboboxDemo />
+        </Section>
+
+        <Section
+          title="Highlighted text"
+          note="The words of a search in a title, also as singular or plural."
+        >
+          <p className="text-sm font-medium">
+            <HighlightedText text="Titanium Drill Bit Set, 21 Pieces, for Cordless Drills" query="drill bits" />
+          </p>
         </Section>
 
         <Section

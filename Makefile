@@ -83,7 +83,8 @@ test-e2e: ## Run the browser tests; ARGS goes to Playwright, for example: ARGS=d
 # Without the second variable, Git Bash turns /design into a Windows path for npm.
 ui-shots: export ROUTE := $(ROUTE)
 ui-shots: export MSYS2_ENV_CONV_EXCL := ROUTE
-ui-shots: ## Save screenshots of a route in 3 widths and 2 themes, for example: ROUTE=/design
+ui-shots: export PALETTE := $(PALETTE)
+ui-shots: ## Save screenshots of a route in 3 widths and 2 themes: ROUTE=/design; PALETTE=drill opens search
 	$(NPM) run ui-shots
 
 build-storefront: ## Build the storefront for production; needs no running API

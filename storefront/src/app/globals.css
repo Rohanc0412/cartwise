@@ -49,6 +49,9 @@
   /* Behind product photos. Light in both themes, because the photos have white backgrounds. */
   --mat: light-dark(oklch(0.955 0.004 85), oklch(0.87 0.006 85));
   --mat-foreground: oklch(0.45 0.01 75);
+
+  /* Behind the words of a search in a title: the accent, but quiet. */
+  --highlight: light-dark(oklch(0.92 0.035 250), oklch(0.37 0.06 250));
 }
 
 :root {
@@ -119,6 +122,7 @@
   --color-stock: var(--stock);
   --color-mat: var(--mat);
   --color-mat-foreground: var(--mat-foreground);
+  --color-highlight: var(--highlight);
 
   --font-sans: var(--font-geist), system-ui, sans-serif;
   --font-display: var(--font-hepta), Georgia, serif;

@@ -34,6 +34,8 @@ All colors are OKLCH variables with `light-dark(light, dark)`, so both themes ar
 - **Rating stars are ink, not yellow**, so they do not compete with the price.
 - **Photos lie on a light mat in both themes** and are multiplied onto it. Catalog photos have white
   backgrounds, which would be hard white boxes in the dark theme.
+- **Words of a search are marked in titles** with `highlight`, a pale tint of the accent: easy to find,
+  but quieter than the price.
 - **Contrast:** at least 4.5:1 for text, 3:1 for the edges of controls.
 - **Theme:** the system decides until the shopper picks light or dark.
 
@@ -44,6 +46,8 @@ All colors are OKLCH variables with `light-dark(light, dark)`, so both themes ar
 - **Lines and space instead of boxes.** Product cards have no frame; the photo mat is the edge.
 - **Price directly under the photo**, so prices line up in a row however long the titles are.
 - **Small corners** (4 px controls, 8 px dialogs): precise rather than playful.
+- **Filters are plain rows with a count**, one active value per group, in a column on the left; below
+  1024 px they are in a sheet and wait for "Apply".
 - **Long texts start folded** after six lines, so what follows them stays in reach.
 - **Shadows only on things that float**: menus, dialogs, sheets, toasts.
 
@@ -51,6 +55,7 @@ All colors are OKLCH variables with `light-dark(light, dark)`, so both themes ar
 - **150–250 ms, ease-out**: long enough to see where something came from, never something to wait for.
 - **Skeletons, not spinners**, in the size of the content that comes. A loading button keeps its
   label and shows a thin moving bar.
+- **Old results stay, dimmed, until the new ones arrive**; a skeleton is only for the first load.
 - **Everything stops under `prefers-reduced-motion`**; loading stays visible without movement.
 
 ## Words

@@ -126,6 +126,17 @@
             "description": "keyword: all words must occur; semantic: closest in meaning; hybrid: both, fused; reranked: the first 100 of hybrid, reordered by a model"
           },
           {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SearchSort",
+              "description": "relevance: the order of the mode; the others return only the most relevant products (100 by default), sorted; the facets still count all that were found",
+              "default": "relevance"
+            },
+            "description": "relevance: the order of the mode; the others return only the most relevant products (100 by default), sorted; the facets still count all that were found"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -450,7 +461,7 @@
           "ratings"
         ],
         "title": "Facets",
-        "description": "How many products each filter value has. A count is a lower bound: choosing the value returns\nat least that many products, never fewer, because the search then looks for more of them.\n\nEach facet ignores its own active filter, so its other values keep their counts."
+        "description": "How many products each filter value has. A count is a lower bound: choosing the value returns\nat least that many products, never fewer, because the search then looks for more of them. Only\na sort other than relevance returns fewer: see `sort_depth`.\n\nEach facet ignores its own active filter, so its other values keep their counts."
       },
       "Health": {
         "properties": {
@@ -528,6 +539,14 @@
           {
             "type": "string"
           }
+        ]
+      },
+      "ProductOrder": {
+        "type": "string",
+        "enum": [
+          "price_asc",
+          "price_desc",
+          "rating"
         ]
       },
       "QueryText": {
@@ -732,6 +751,21 @@
             "title": "Total",
             "description": "Products on all pages; a search ranks a limited number"
           },
+          "sort_depth": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Depth",
+            "description": "Set when a sort left out matches: only this many of the most relevant ones are sorted and in `total`. null when nothing was left out, or with sort=relevance",
+            "examples": [
+              100
+            ]
+          },
           "facets": {
             "anyOf": [
               {
@@ -746,18 +780,30 @@
           "degraded": {
             "type": "boolean",
             "title": "Degraded",
-            "description": "Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null. Or the mode reranked had no model or took too long, so the order is that of hybrid"
+            "description": "Something took too long: one side of a hybrid search, so only the other one counts for the items or the facets, or all of the facets, which are then null. Or the mode reranked had no model or took too long, so the order is that of hybrid. Or sorting took too long, so the order is that of relevance"
           }
         },
         "type": "object",
         "required": [
           "items",
           "total",
+          "sort_depth",
           "facets",
           "degraded"
         ],
         "title": "SearchResults",
         "description": "One page of products, best first."
+      },
+      "SearchSort": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "relevance"
+          },
+          {
+            "$ref": "#/components/schemas/ProductOrder"
+          }
+        ]
       },
       "SideScore": {
         "properties": {

@@ -5,11 +5,15 @@
 import { type ComponentProps, useState } from "react";
 
 import { ErrorState } from "@/components/error-state";
+import { FilterChip } from "@/components/filter-chip";
 import { LoadMore } from "@/components/load-more";
 import { OptionSelect } from "@/components/option-select";
 import { Price } from "@/components/price";
 import { QuantityStepper } from "@/components/quantity-stepper";
+import { QueryProvider } from "@/components/query-provider";
+import { SearchCombobox } from "@/components/search-combobox";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogClose,
@@ -74,6 +78,50 @@ export function SortSelect({
         </SelectItem>
       </SelectContent>
     </Select>
+  );
+}
+
+const CHIPS = ["Under $25", "4 stars and up", "Elite Medical Instruments EMI"];
+
+export function FilterChipDemo() {
+  const [chips, setChips] = useState(CHIPS);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {chips.map((label) => (
+        <FilterChip
+          key={label}
+          label={label}
+          onRemove={() => setChips(chips.filter((other) => other !== label))}
+        />
+      ))}
+      {chips.length < CHIPS.length && (
+        <Button variant="link" size="sm" onClick={() => setChips(CHIPS)}>
+          Bring them back
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Closed until it has the focus, so /design needs no running API. */
+export function SearchComboboxDemo() {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  return (
+    <QueryProvider>
+      <SearchCombobox text={text} onTextChange={setText} open={open} onNavigate={() => setOpen(false)}>
+        {(input, list) => (
+          <div className="flex max-w-lg flex-col gap-2">
+            <Input {...input} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
+            {list && (
+              <div className="flex max-h-96 flex-col rounded-lg border bg-popover text-popover-foreground shadow-lg">
+                {list}
+              </div>
+            )}
+          </div>
+        )}
+      </SearchCombobox>
+    </QueryProvider>
   );
 }
 
