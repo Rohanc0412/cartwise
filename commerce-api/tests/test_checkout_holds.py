@@ -126,7 +126,7 @@ def sign_in(client: TestClient) -> Response:
 
 
 def complete(app: FastAPI, client: TestClient, checkout_id: str) -> bool:
-    """Confirm the checkout for the current session, as the order of W3.5 will do."""
+    """Confirm the checkout for the current session, as an order does."""
 
     async def run() -> bool:
         async with app.state.sessions.begin() as session:

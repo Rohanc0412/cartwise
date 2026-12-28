@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commerce_api.cart.schemas import Cart, CartItem
-from commerce_api.catalog.queries import FIRST_IMAGE, stock_status
+from commerce_api.catalog.queries import FIRST_IMAGE, FOR_SALE, stock_status
 from commerce_api.inventory.holds import available_to
 from commerce_api.models import Inventory, Product
 
@@ -22,7 +22,7 @@ async def get_available(
     rows = await session.execute(
         select(Product.id, available_to(session_id))
         .outerjoin(Inventory, Inventory.product_id == Product.id)
-        .where(Product.id.in_(product_ids))
+        .where(Product.id.in_(product_ids), FOR_SALE)
     )
     return dict(rows.all())
 
@@ -40,7 +40,7 @@ async def price_cart(session: AsyncSession, quantities: Mapping[str, int], sessi
                 available_to(session_id),
             )
             .outerjoin(Inventory, Inventory.product_id == Product.id)
-            .where(Product.id.in_(quantities))
+            .where(Product.id.in_(quantities), FOR_SALE)
             # A hash has no order, and the items must not jump around between two requests.
             .order_by(Product.title, Product.id)
         )

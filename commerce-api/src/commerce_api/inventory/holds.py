@@ -48,7 +48,7 @@ class Reservation:
     unit_prices: dict[str, Decimal]
 
 
-def _owned_by(session_id: str) -> ColumnElement[bool]:
+def owned_by(session_id: str) -> ColumnElement[bool]:
     """The checkouts of a session, also those that a failed sign-in moved: see move_checkouts."""
     hashed = hash_session_id(session_id)
     return or_(Checkout.session_hash == hashed, Checkout.previous_session_hash == hashed)
@@ -62,7 +62,7 @@ def available_to(session_id: str) -> ColumnElement[int]:
     own = (
         select(func.coalesce(func.sum(Hold.quantity), 0))
         .join(Checkout, Checkout.id == Hold.checkout_id)
-        .where(Hold.product_id == Product.id, ACTIVE, _owned_by(session_id))
+        .where(Hold.product_id == Product.id, ACTIVE, owned_by(session_id))
         .correlate(Product)
         .scalar_subquery()
     )
@@ -83,7 +83,7 @@ async def reserve(
     """
     await session.execute(LIMIT_WAITING)
     await _lock_session(session, session_id)
-    _, old = await _close(session, "released", _owned_by(session_id))
+    _, old = await _close(session, "released", owned_by(session_id))
     created = await session.execute(
         insert(Checkout)
         .values(
@@ -96,6 +96,14 @@ async def reserve(
     )
     checkout_id, expires_at = created.one()
 
+    # Read after the changes above: from then on, no load of a catalog can discontinue a product.
+    prices = await session.execute(
+        select(Product.id, Product.price).where(
+            Product.id.in_(quantities), Product.discontinued_at.is_(None)
+        )
+    )
+    unit_prices = dict(prices.all())
+
     take = _take if mode == "atomic" else _take_naive
     short_items = []
     # One pass over the old and the new items keeps the order of the locks.
@@ -104,16 +112,14 @@ async def reserve(
             await _return(session, product_id, old[product_id])
         if product_id in quantities:
             quantity = quantities[product_id]
-            if not await take(session, product_id, quantity):
+            if product_id not in unit_prices:
+                short_items.append(ShortItem(product_id, quantity, 0))
+            elif not await take(session, product_id, quantity):
                 available = await _available(session, product_id)
                 short_items.append(ShortItem(product_id, quantity, available))
     if short_items:
         raise OutOfStockError(short_items)
 
-    prices = await session.execute(
-        select(Product.id, Product.price).where(Product.id.in_(quantities))
-    )
-    unit_prices = dict(prices.all())
     await session.execute(
         insert(Hold),
         [
@@ -136,7 +142,7 @@ async def confirm(session: AsyncSession, checkout_id: UUID, session_id: str) -> 
         session,
         "confirmed",
         Checkout.id == checkout_id,
-        _owned_by(session_id),
+        owned_by(session_id),
         Checkout.expires_at > func.now(),
     )
     for product_id in sorted(quantities):
@@ -155,7 +161,7 @@ async def release(session: AsyncSession, checkout_id: UUID, session_id: str) -> 
     """Return the units of a checkout. False when it is not active, or not of this session."""
     await session.execute(LIMIT_WAITING)
     count, quantities = await _close(
-        session, "released", Checkout.id == checkout_id, _owned_by(session_id)
+        session, "released", Checkout.id == checkout_id, owned_by(session_id)
     )
     await _return_all(session, quantities)
     return count == 1
@@ -189,7 +195,7 @@ async def move_checkouts(session: AsyncSession, old_id: str, new_id: str) -> Non
     await _lock_session(session, old_id)
     await session.execute(
         update(Checkout)
-        .where(_owned_by(old_id))
+        .where(owned_by(old_id))
         .values(session_hash=hash_session_id(new_id), previous_session_hash=hash_session_id(old_id))
     )
 

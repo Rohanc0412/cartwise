@@ -1,7 +1,11 @@
-"""Tables of the catalog and the checkout. After a change here, add an Alembic migration."""
+"""Tables of the catalog, the checkout and the orders.
+
+After a change here, add an Alembic migration.
+"""
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from pgvector.sqlalchemy import VECTOR
@@ -74,6 +78,11 @@ class Product(Base):
     # The indexes follow the ORDER BY of each sort in catalog/queries.py.
     __table_args__ = (
         CheckConstraint("price >= 0", name="price_not_negative"),
+        # So a count per category needs no condition, and can use an index alone.
+        CheckConstraint(
+            "discontinued_at IS NULL OR (brand_id IS NULL AND category_id IS NULL)",
+            name="discontinued_is_unlisted",
+        ),
         Index("ix_products_popularity", text("rating_count DESC"), text("id DESC")),
         Index("ix_products_price", "price", "id"),  # Read backward for the highest price first.
         Index(
@@ -115,6 +124,8 @@ class Product(Base):
     average_rating: Mapped[Decimal] = mapped_column(Numeric(2, 1))
     rating_count: Mapped[int]
     created_at: Mapped[datetime]
+    # Set when a product with orders leaves the catalog: the loader cannot delete it.
+    discontinued_at: Mapped[datetime | None]
     # Triggers of migration 0003 fill it. Only search-api reads it, so it is not loaded here.
     search_vector: Mapped[str | None] = mapped_column(TSVECTOR, deferred=True)
     # make index fills both; the hash tells whether the vector still fits the text and the model.
@@ -254,3 +265,102 @@ class Hold(Base):
     )
     quantity: Mapped[int]
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+
+
+class Payment(Base):
+    """One authorization, for one idempotency key. The id is what the provider knows it by.
+
+    pending: the answer of the provider is not known yet. capture_due and void_due: the background
+    job calls the provider at next_attempt_at.
+    """
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'declined', 'capture_due', 'captured', 'capture_failed',"
+            " 'void_due', 'voided')",
+            name="status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    checkout_id: Mapped[UUID] = mapped_column(ForeignKey("checkouts.id"), index=True)
+    status: Mapped[str]
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    reference: Mapped[str | None]
+    next_attempt_at: Mapped[datetime | None] = mapped_column(index=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class IdempotencyKey(Base):
+    """A key of POST /checkout, and the answer that every request with it gets."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint("checkout_id", "key"),
+        CheckConstraint("status IN ('in_progress', 'completed')", name="status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    checkout_id: Mapped[UUID] = mapped_column(ForeignKey("checkouts.id"))
+    key: Mapped[str]
+    request_hash: Mapped[str]
+    status: Mapped[str]
+    response_code: Mapped[int | None]
+    response_body: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The request that works on it. After the end of the lease, another one may take over.
+    lease_owner: Mapped[UUID]
+    lease_expires_at: Mapped[datetime]
+    payment_id: Mapped[UUID | None] = mapped_column(ForeignKey("payments.id"))
+    completed_at: Mapped[datetime | None] = mapped_column(index=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Order(Base):
+    """An order: placed, or payment_failed when its payment can never be captured."""
+
+    __tablename__ = "orders"
+    __table_args__ = (CheckConstraint("status IN ('placed', 'payment_failed')", name="status"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    checkout_id: Mapped[UUID] = mapped_column(ForeignKey("checkouts.id"), unique=True)
+    # Of the session that ordered. To find the orders of a session, use its checkouts: they follow
+    # a sign-in, this does not.
+    session_hash: Mapped[str]
+    # No foreign key: a load of another catalog deletes shoppers, but the order stays.
+    shopper_id: Mapped[str | None] = mapped_column(index=True)
+    status: Mapped[str]
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    shipping_address: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class OrderItem(Base):
+    """What was bought, as it was at that moment. The product cannot be deleted; see the loader."""
+
+    __tablename__ = "order_items"
+    __table_args__ = (CheckConstraint("quantity > 0", name="quantity_positive"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
+    hold_id: Mapped[int] = mapped_column(ForeignKey("holds.id"), unique=True)
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
+    title: Mapped[str]
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    quantity: Mapped[int]
+
+
+class OutboxEvent(Base):
+    """An event that is written together with its change, and published afterwards."""
+
+    __tablename__ = "outbox_events"
+    __table_args__ = (
+        Index("ix_outbox_events_unpublished", "id", postgresql_where=text("published_at IS NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(unique=True)
+    type: Mapped[str]
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    published_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

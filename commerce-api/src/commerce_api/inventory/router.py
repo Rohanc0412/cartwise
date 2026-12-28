@@ -1,5 +1,7 @@
 """The endpoint that starts a checkout, and the hook that keeps it at sign-in."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from decimal import Decimal
 from http import HTTPStatus
@@ -37,6 +39,22 @@ def add_checkout_hook(app: FastAPI) -> None:
             await move_checkouts(session, old_id, new_id)
 
     add_rotation_hook(app, on_session_rotated)
+
+
+@contextmanager
+def busy_when_locked() -> Iterator[None]:
+    """Answer 503 when a statement waited too long for a lock; see LIMIT_WAITING."""
+    try:
+        yield
+    except DBAPIError as error:
+        if getattr(error.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
+            raise
+        raise ApiError(
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            "checkout_busy",
+            "Many shoppers want the same product; try again",
+            headers={"Retry-After": "1"},
+        ) from error
 
 
 def _conflict(code: str, message: str, short_items: list[ShortItem]) -> ApiError:
@@ -89,40 +107,35 @@ async def start_checkout(
         )
     quantities = await carts.read(visitor.id)
     try:
-        async with session.begin():
-            cart = await price_cart(session, quantities, visitor.id)
-            if not cart.items and not cart.sold_out_items:
-                raise _conflict("cart_empty", "The cart is empty", [])
-            if not cart.items:
-                raise _out_of_stock(
-                    [ShortItem(item.product_id, item.quantity, 0) for item in cart.sold_out_items]
+        with busy_when_locked():
+            async with session.begin():
+                cart = await price_cart(session, quantities, visitor.id)
+                if not cart.items and not cart.sold_out_items:
+                    raise _conflict("cart_empty", "The cart is empty", [])
+                if not cart.items:
+                    raise _out_of_stock(
+                        [
+                            ShortItem(item.product_id, item.quantity, 0)
+                            for item in cart.sold_out_items
+                        ]
+                    )
+                most = settings.max_units_per_product
+                # A cart can be older than the limit.
+                if any(item.quantity > most for item in cart.items):
+                    raise ApiError(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        "quantity_limit",
+                        f"You can have at most {most} of one product",
+                    )
+                reservation = await reserve(
+                    session,
+                    visitor.id,
+                    {item.product_id: item.quantity for item in cart.items},
+                    ttl_seconds=settings.hold_ttl,
+                    mode=settings.inventory_mode,
                 )
-            most = settings.max_units_per_product
-            # A cart can be older than the limit.
-            if any(item.quantity > most for item in cart.items):
-                raise ApiError(
-                    HTTPStatus.UNPROCESSABLE_ENTITY,
-                    "quantity_limit",
-                    f"You can have at most {most} of one product",
-                )
-            reservation = await reserve(
-                session,
-                visitor.id,
-                {item.product_id: item.quantity for item in cart.items},
-                ttl_seconds=settings.hold_ttl,
-                mode=settings.inventory_mode,
-            )
     except OutOfStockError as error:
         raise _out_of_stock(error.short_items) from error
-    except DBAPIError as error:
-        if getattr(error.orig, "sqlstate", None) != LOCK_NOT_AVAILABLE:
-            raise
-        raise ApiError(
-            HTTPStatus.SERVICE_UNAVAILABLE,
-            "checkout_busy",
-            "Many shoppers want the same product; try again",
-            headers={"Retry-After": "1"},
-        ) from error
     # With the prices of the holds: the catalog can change after the cart was read.
     prices = reservation.unit_prices
     items = [

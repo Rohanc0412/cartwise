@@ -7,6 +7,7 @@ from sqlalchemy import ColumnElement, Text, cast, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from search_api.search.products import (
+    FOR_SALE,
     PRODUCTS,
     Hit,
     SearchFilters,
@@ -75,6 +76,7 @@ async def _search(
     score = func.ts_rank_cd(PRODUCTS.c.search_vector, words, LENGTH_NORMALIZATION).label("score")
     statement = select(PRODUCTS.c.id, score).where(
         PRODUCTS.c.search_vector.bool_op("@@")(words),
+        FOR_SALE,
         *await filter_conditions(session, filters, category_ids),
     )
     statement = statement.order_by(

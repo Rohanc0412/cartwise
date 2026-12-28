@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     So the API starts without .env. Everywhere else the environment holds the real values.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # An error must not show the secrets.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     app_env: Literal["development", "production"] = "development"
     postgres_host: str = "127.0.0.1"
@@ -36,6 +37,20 @@ class Settings(BaseSettings):
     checkout_holds_per_minute: int = Field(10, ge=1)
     # naive oversells on purpose, to show why atomic is needed.
     inventory_mode: Literal["atomic", "naive"] = "atomic"
+
+    payment_provider: Literal["simulated", "stripe"] = "simulated"
+    # Both are for tests and demonstrations.
+    simulated_payment_failure_rate: float = Field(0, ge=0, le=1)
+    simulated_payment_delay: float = Field(0, ge=0)  # Seconds
+    stripe_secret_key: SecretStr = SecretStr("")
+    payment_retry_seconds: float = Field(30, gt=0)
+
+    @model_validator(mode="after")
+    def _only_the_test_mode_of_stripe(self) -> Self:
+        key = self.stripe_secret_key.get_secret_value()
+        if self.payment_provider == "stripe" and not key.startswith(("sk_test_", "rk_test_")):
+            raise ValueError("set STRIPE_SECRET_KEY to a key of the test mode: sk_test_...")
+        return self
 
     @model_validator(mode="after")
     def _own_secret_in_production(self) -> Self:

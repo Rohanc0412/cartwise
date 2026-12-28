@@ -22,6 +22,9 @@ from commerce_api.inventory.router import add_checkout_hook
 from commerce_api.inventory.router import router as checkout_router
 from commerce_api.inventory.sweeper import sweeping
 from commerce_api.logs import REQUEST_ID_HEADER, RequestLogMiddleware, configure_logging
+from commerce_api.orders.retry import retrying
+from commerce_api.orders.router import router as orders_router
+from commerce_api.payments.provider import open_payments
 from commerce_api.redis_client import open_redis
 from commerce_api.sessions.router import router as sessions_router
 from commerce_api.sessions.store import RotationHook, SessionStore
@@ -57,11 +60,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with (
             open_sessions(current.database_url) as sessions,
             open_redis(current) as redis,
+            open_payments(current) as payments,
             sweeping(sessions.begin, current.hold_sweep_seconds),
+            retrying(sessions, payments, current.payment_retry_seconds),
         ):
             app.state.settings = current
             app.state.sessions = sessions
             app.state.redis = redis
+            app.state.payments = payments
             app.state.session_store = SessionStore(redis, rotation_hooks)
             app.state.carts = CartStore(redis)
             yield
@@ -86,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions_router)
     app.include_router(cart_router)
     app.include_router(checkout_router)
+    app.include_router(orders_router)
 
     @app.get("/health", tags=["health"])
     async def health() -> Health:

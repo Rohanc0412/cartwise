@@ -24,6 +24,7 @@ from commerce_api.inventory.holds import (
 )
 from commerce_api.inventory.sweeper import sweeping
 from commerce_api.settings import Settings
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from scripts.invariants import find_violations, main
@@ -45,6 +46,14 @@ INSERT INTO inventory VALUES ('P1', 50, 0, 1), ('P2', 10, 0, 1), ('P3', 10, 0, 1
 INSERT INTO stock_adjustments (product_id, delta, reason)
 SELECT product_id, available, 'initial load' FROM inventory;
 """
+
+ADD_ORDER = (
+    """INSERT INTO orders (id, checkout_id, session_hash, status, total, shipping_address)
+        VALUES (:id, :id, '', 'placed', 0, '{}')""",
+    """INSERT INTO order_items (order_id, hold_id, product_id, title, unit_price, quantity)
+        SELECT :id, id, product_id, '', unit_price, quantity FROM holds
+        WHERE checkout_id = :id""",
+)
 
 
 @pytest.fixture(scope="session")
@@ -80,6 +89,15 @@ async def hold(
 ) -> Reservation:
     async with sessions.begin() as session:
         return await reserve(session, visitor, quantities, ttl_seconds=ttl, mode=mode)
+
+
+async def sell(session: AsyncSession, checkout_id: UUID, visitor: str) -> bool:
+    """Confirm a checkout and add its order, because sold units are counted in the orders."""
+    if not await confirm(session, checkout_id, visitor):
+        return False
+    for statement in ADD_ORDER:
+        await session.execute(text(statement), {"id": checkout_id})
+    return True
 
 
 async def stock(database: asyncpg.Connection, product_id: str = "P1") -> tuple[int, int]:
@@ -145,7 +163,7 @@ async def test_concurrency_of_mixed_changes_keeps_the_invariants(
             if number % 4 == 0:
                 await release(session, held.checkout_id, visitor)
             elif number % 4 == 1:
-                await confirm(session, held.checkout_id, visitor)
+                await sell(session, held.checkout_id, visitor)
             elif number % 4 == 2:
                 await release_expired(session)
 
@@ -236,7 +254,7 @@ async def test_a_checkout_is_confirmed_or_released_only_once(
         assert not await confirm(session, sold.checkout_id, "visitor")  # Of another session
         assert not await release(session, sold.checkout_id, "visitor")
         assert not await confirm(session, uuid4(), "buyer")
-        assert await confirm(session, sold.checkout_id, "buyer")
+        assert await sell(session, sold.checkout_id, "buyer")
         assert await release(session, canceled.checkout_id, "visitor")
         for change in (confirm, release):
             assert not await change(session, sold.checkout_id, "buyer")
@@ -363,7 +381,7 @@ async def test_an_adjustment_keeps_the_invariants_and_is_recorded(
 ) -> None:
     sold = await hold(sessions, "buyer", {"P1": 2})
     async with sessions.begin() as session:
-        await confirm(session, sold.checkout_id, "buyer")
+        await sell(session, sold.checkout_id, "buyer")
     await hold(sessions, "visitor", {"P1": 3})
 
     async with sessions.begin() as session:
@@ -434,6 +452,18 @@ async def test_the_invariants_command_fails_after_a_direct_update(
     await database.execute("UPDATE inventory SET available = available - 1 WHERE product_id = 'P2'")
     assert await asyncio.to_thread(main) == 1
     assert "P2" in capsys.readouterr().out
+
+
+async def test_the_invariants_need_an_order_for_every_sold_unit(
+    sessions: Sessions, database: asyncpg.Connection
+) -> None:
+    held = await hold(sessions, "visitor", {"P1": 2})
+    async with sessions.begin() as session:
+        await confirm(session, held.checkout_id, "visitor")
+
+    (violation,) = await violations(database)
+
+    assert "P1" in violation
 
 
 async def test_the_invariants_compare_reserved_with_the_active_holds(

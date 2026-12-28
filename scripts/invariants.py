@@ -13,20 +13,21 @@ from commerce_api.settings import Settings
 SHOWN = 20
 
 # One statement, so that all numbers are from the same moment while shoppers buy.
-# Until there are orders, the sold units are those of the confirmed checkouts.
 STOCK = """
 SELECT p.id, coalesce(i.available, 0) AS available, coalesce(i.reserved, 0) AS reserved,
-    coalesce(h.held, 0) AS held, coalesce(h.sold, 0) AS sold,
+    coalesce(h.held, 0) AS held, coalesce(o.sold, 0) AS sold,
     coalesce(a.adjusted, 0) AS adjusted
 FROM products p
 LEFT JOIN inventory i ON i.product_id = p.id
 LEFT JOIN (
-    SELECT product_id,
-        sum(quantity) FILTER (WHERE status = 'created') AS held,
-        sum(quantity) FILTER (WHERE status = 'confirmed') AS sold
+    SELECT product_id, sum(quantity) AS held
     FROM holds JOIN checkouts ON checkouts.id = checkout_id
+    WHERE status = 'created'
     GROUP BY product_id
 ) h ON h.product_id = p.id
+LEFT JOIN (
+    SELECT product_id, sum(quantity) AS sold FROM order_items GROUP BY product_id
+) o ON o.product_id = p.id
 LEFT JOIN (
     SELECT product_id, sum(delta) AS adjusted FROM stock_adjustments GROUP BY product_id
 ) a ON a.product_id = p.id

@@ -250,6 +250,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checkout
+         * @description Pay for the items on hold, order them and take them out of the cart.
+         *
+         *     After payment_declined, the items stay on hold: try another card with a new key.
+         *
+         *     A repeated request with the same key gets the first answer again, with the header
+         *     Idempotency-Replayed.
+         */
+        post: operations["checkout_checkout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/checkout/{checkout_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel
+         * @description Release the holds of a checkout. Repeating it, or canceling an expired one, is no error.
+         */
+        post: operations["cancel_checkout__checkout_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -482,6 +527,21 @@ export interface components {
              */
             total: string;
         };
+        /** CheckoutRequest */
+        CheckoutRequest: {
+            /**
+             * Checkout Id
+             * Format: uuid
+             * @description From POST /checkout/holds
+             */
+            checkout_id: string;
+            /**
+             * @description Stands for a card; with Stripe the ID of a PaymentMethod
+             * @example pm_card_visa
+             */
+            payment_token: components["schemas"]["Line"];
+            shipping_address: components["schemas"]["ShippingAddress"];
+        };
         /** ConflictDetail */
         ConflictDetail: {
             /**
@@ -570,6 +630,7 @@ export interface components {
         ItemUpdate: {
             quantity: components["schemas"]["Quantity"];
         };
+        Line: string;
         /**
          * Me
          * @description Who the visitor is.
@@ -586,6 +647,40 @@ export interface components {
              */
             product_id: string;
             quantity: components["schemas"]["Quantity"];
+        };
+        /** PlacedOrder */
+        PlacedOrder: {
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+            /**
+             * Checkout Id
+             * Format: uuid
+             */
+            checkout_id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "placed";
+            /**
+             * Items
+             * @description Sorted by title
+             */
+            items: components["schemas"]["HeldItem"][];
+            /**
+             * Total
+             * @description In US dollars
+             * @example 39.98
+             */
+            total: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         PriceLimit: number | string;
         /**
@@ -795,6 +890,29 @@ export interface components {
         SampleShoppers: {
             /** Items */
             items: components["schemas"]["Shopper"][];
+        };
+        /** ShippingAddress */
+        ShippingAddress: {
+            /** @example Maya Torres */
+            name: components["schemas"]["Line"];
+            /** @example 1 Main Street */
+            line1: components["schemas"]["Line"];
+            line2?: components["schemas"]["Line"] | null;
+            /** @example Springfield */
+            city: components["schemas"]["Line"];
+            /**
+             * @description State or province
+             * @example IL
+             */
+            region?: components["schemas"]["Line"] | null;
+            /** @example 62701 */
+            postal_code: components["schemas"]["Line"];
+            /**
+             * Country
+             * @description ISO 3166 code
+             * @example US
+             */
+            country: string;
         };
         /**
          * Shopper
@@ -1640,6 +1758,224 @@ export interface operations {
                      *       "error": {
                      *         "code": "rate_limited",
                      *         "message": "Too many checkouts; try again in 42 seconds"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkout_checkout_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required. A new UUID per payment attempt; every retry sends it again */
+                "idempotency-key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacedOrder"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "idempotency_key_missing",
+                     *         "message": "Send the header Idempotency-Key"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "payment_declined",
+                     *         "message": "The card was declined."
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "checkout_not_found",
+                     *         "message": "No checkout has this id"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description checkout_not_active: start a new checkout; or checkout_in_progress: repeat the request after Retry-After seconds */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "idempotency_key_reused",
+                     *         "message": "This Idempotency-Key was used with another request; use a new one"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description payment_unavailable, checkout_busy or redis_unavailable: repeat the request with the same key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "payment_timeout",
+                     *         "message": "The payment provider took too long; try again with the same Idempotency-Key"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancel_checkout__checkout_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                checkout_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "checkout_not_found",
+                     *         "message": "No checkout has this id"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "checkout_completed",
+                     *         "message": "This checkout already has an order"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "checkout_id: Input should be a UUID"
                      *       }
                      *     }
                      */

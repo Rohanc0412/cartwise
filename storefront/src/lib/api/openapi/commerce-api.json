@@ -1088,6 +1088,244 @@
         }
       }
     },
+    "/checkout": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Checkout",
+        "description": "Pay for the items on hold, order them and take them out of the cart.\n\nAfter payment_declined, the items stay on hold: try another card with a new key.\n\nA repeated request with the same key gets the first answer again, with the header\nIdempotency-Replayed.",
+        "operationId": "checkout_checkout_post",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "description": "Required. A new UUID per payment attempt; every retry sends it again",
+              "default": "",
+              "title": "Idempotency-Key"
+            },
+            "description": "Required. A new UUID per payment attempt; every retry sends it again"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacedOrder"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "payment_unavailable, checkout_busy or redis_unavailable: repeat the request with the same key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "checkout_not_found",
+                    "message": "No checkout has this id"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "idempotency_key_missing",
+                    "message": "Send the header Idempotency-Key"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "payment_declined",
+                    "message": "The card was declined."
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "checkout_not_active: start a new checkout; or checkout_in_progress: repeat the request after Retry-After seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "idempotency_key_reused",
+                    "message": "This Idempotency-Key was used with another request; use a new one"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Gateway Timeout",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "payment_timeout",
+                    "message": "The payment provider took too long; try again with the same Idempotency-Key"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{checkout_id}/cancel": {
+      "post": {
+        "tags": [
+          "checkout"
+        ],
+        "summary": "Cancel",
+        "description": "Release the holds of a checkout. Repeating it, or canceling an expired one, is no error.",
+        "operationId": "cancel_checkout__checkout_id__cancel_post",
+        "parameters": [
+          {
+            "name": "checkout_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Checkout Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "redis_unavailable",
+                    "message": "Redis does not answer"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "checkout_not_found",
+                    "message": "No checkout has this id"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "checkout_completed",
+                    "message": "This checkout already has an order"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "checkout_id: Input should be a UUID"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -1478,6 +1716,34 @@
         "title": "CheckoutHolds",
         "description": "A checkout, with the stock that it holds until it expires."
       },
+      "CheckoutRequest": {
+        "properties": {
+          "checkout_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Checkout Id",
+            "description": "From POST /checkout/holds"
+          },
+          "payment_token": {
+            "$ref": "#/components/schemas/Line",
+            "description": "Stands for a card; with Stripe the ID of a PaymentMethod",
+            "examples": [
+              "pm_card_visa"
+            ]
+          },
+          "shipping_address": {
+            "$ref": "#/components/schemas/ShippingAddress"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checkout_id",
+          "payment_token",
+          "shipping_address"
+        ],
+        "title": "CheckoutRequest"
+      },
       "ConflictDetail": {
         "properties": {
           "code": {
@@ -1619,6 +1885,12 @@
         ],
         "title": "ItemUpdate"
       },
+      "Line": {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+      },
       "Me": {
         "properties": {
           "shopper": {
@@ -1660,6 +1932,56 @@
           "quantity"
         ],
         "title": "NewItem"
+      },
+      "PlacedOrder": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Order Id"
+          },
+          "checkout_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Checkout Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "placed",
+            "title": "Status"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HeldItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Sorted by title"
+          },
+          "total": {
+            "type": "string",
+            "title": "Total",
+            "description": "In US dollars",
+            "examples": [
+              "39.98"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "checkout_id",
+          "status",
+          "items",
+          "total",
+          "created_at"
+        ],
+        "title": "PlacedOrder"
       },
       "PriceLimit": {
         "anyOf": [
@@ -2078,6 +2400,77 @@
           "items"
         ],
         "title": "SampleShoppers"
+      },
+      "ShippingAddress": {
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/Line",
+            "examples": [
+              "Maya Torres"
+            ]
+          },
+          "line1": {
+            "$ref": "#/components/schemas/Line",
+            "examples": [
+              "1 Main Street"
+            ]
+          },
+          "line2": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Line"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "$ref": "#/components/schemas/Line",
+            "examples": [
+              "Springfield"
+            ]
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Line"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "State or province",
+            "examples": [
+              "IL"
+            ]
+          },
+          "postal_code": {
+            "$ref": "#/components/schemas/Line",
+            "examples": [
+              "62701"
+            ]
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "title": "Country",
+            "description": "ISO 3166 code",
+            "examples": [
+              "US"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "line1",
+          "city",
+          "postal_code",
+          "country"
+        ],
+        "title": "ShippingAddress"
       },
       "Shopper": {
         "properties": {

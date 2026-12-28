@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
     ARRAY,
     ColumnElement,
+    DateTime,
     Integer,
     Numeric,
     Row,
@@ -37,9 +38,13 @@ PRODUCTS = table(
     column("category_id", Integer),
     column("average_rating", Numeric(2, 1)),
     column("rating_count", Integer),
+    column("discontinued_at", DateTime(timezone=True)),
     column("search_vector", TSVECTOR),
     column("embedding", VECTOR(EMBEDDING.dimension)),
 )
+# Every search needs it: commerce-api keeps the other products only for their orders. It is not one
+# of filter_conditions, because semantic search does not use its index for a search with filters.
+FOR_SALE = PRODUCTS.c.discontinued_at.is_(None)
 CATEGORIES = table(
     "categories", column("id", Integer), column("name", Text), column("parent_id", Integer)
 )
