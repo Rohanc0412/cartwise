@@ -39,6 +39,7 @@ BATCH_ROWS = 100_000
 STOCK_SEED = 20261223
 MAX_STOCK = 200
 SOLD_OUT_SHARE = 0.05
+INITIAL_LOAD = "initial load"
 
 # Two loads at the same time would block each other halfway. Ends with the transaction.
 LOCK_CATALOG = "SELECT pg_advisory_xact_lock(hashtext('cartwise.ingest.load'))"
@@ -140,9 +141,17 @@ def _upsert(table: Table) -> str:
             f"DO UPDATE SET ({', '.join(values)}) = ROW({new})"
             f" WHERE ({old}) IS DISTINCT FROM ({new})"
         )
-    return (
+    insert = (
         f"INSERT INTO {table.name} ({columns}) SELECT {columns} FROM staging_{table.name}"  # noqa: S608
         f" ON CONFLICT ({key}) {action}"
+    )
+    if table.name != "inventory":
+        return insert
+    # The ledger that make invariants checks gets the stock of the new products only.
+    return (
+        f"WITH added AS ({insert} RETURNING product_id, available)"  # noqa: S608
+        " INSERT INTO stock_adjustments (product_id, delta, reason)"
+        f" SELECT product_id, available, '{INITIAL_LOAD}' FROM added"
     )
 
 

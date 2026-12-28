@@ -74,6 +74,8 @@ def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> No
         "products USING gin (search_vector)",
         "products USING gin (title gin_trgm_ops)",
         "brands USING gin (name gin_trgm_ops)",
+        "checkouts USING btree (status, expires_at)",
+        "checkouts USING btree (session_hash) WHERE (status = 'created'::text)",
         "products USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')",
     ):
         assert index in definitions
@@ -100,6 +102,26 @@ def test_database_rejects_invalid_rows(
     del config
     with pytest.raises(IntegrityError, match=constraint):
         execute(postgres_url, PRODUCT, statement)
+
+
+def test_existing_stock_gets_its_adjustments(config: Config, postgres_url: str) -> None:
+    command.downgrade(config, "0008")
+    execute(
+        postgres_url,
+        PRODUCT,
+        "INSERT INTO inventory VALUES ('P1', 7, 2, 1)",
+        """INSERT INTO checkouts (id, session_hash, status, expires_at)
+            SELECT gen_random_uuid(), status, status, now()
+            FROM unnest(ARRAY['confirmed', 'created', 'released']) status""",
+        """INSERT INTO holds (checkout_id, product_id, quantity, unit_price)
+            SELECT id, 'P1', CASE status WHEN 'created' THEN 2 ELSE 3 END, 9.99 FROM checkouts""",
+    )
+
+    command.upgrade(config, "head")
+
+    # 7 available, 2 reserved and 3 sold
+    adjustments = "SELECT product_id || ' ' || delta || ' ' || reason FROM stock_adjustments"
+    assert execute(postgres_url, adjustments) == ["P1 12 initial load"]
 
 
 SEARCH_VECTOR = "SELECT search_vector FROM products"

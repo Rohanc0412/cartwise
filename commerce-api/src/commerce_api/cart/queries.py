@@ -3,25 +3,31 @@
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from commerce_api.cart.schemas import Cart, CartItem
 from commerce_api.catalog.queries import FIRST_IMAGE, stock_status
+from commerce_api.inventory.holds import available_to
 from commerce_api.models import Inventory, Product
 
 
-async def get_available(session: AsyncSession, product_ids: Iterable[str]) -> dict[str, int]:
-    """Return the stock of the products that exist; one without an inventory row has none."""
+async def get_available(
+    session: AsyncSession, product_ids: Iterable[str], session_id: str
+) -> dict[str, int]:
+    """Return the stock of the products that exist; one without an inventory row has none.
+
+    Units on hold for this visitor count as available, here and in price_cart.
+    """
     rows = await session.execute(
-        select(Product.id, func.coalesce(Inventory.available, 0))
+        select(Product.id, available_to(session_id))
         .outerjoin(Inventory, Inventory.product_id == Product.id)
         .where(Product.id.in_(product_ids))
     )
     return dict(rows.all())
 
 
-async def price_cart(session: AsyncSession, quantities: Mapping[str, int]) -> Cart:
+async def price_cart(session: AsyncSession, quantities: Mapping[str, int], session_id: str) -> Cart:
     """Add the current data of the products. Products that left the catalog are not shown."""
     items: list[CartItem] = []
     if quantities:
@@ -31,7 +37,7 @@ async def price_cart(session: AsyncSession, quantities: Mapping[str, int]) -> Ca
                 Product.title,
                 Product.price,
                 FIRST_IMAGE,
-                func.coalesce(Inventory.available, 0),
+                available_to(session_id),
             )
             .outerjoin(Inventory, Inventory.product_id == Product.id)
             .where(Product.id.in_(quantities))

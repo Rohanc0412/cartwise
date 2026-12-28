@@ -30,11 +30,22 @@ class ErrorResponse(BaseModel):
 class ApiError(Exception):
     """An expected failure; the client gets the status, code and message."""
 
-    def __init__(self, status: HTTPStatus, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status: HTTPStatus,
+        code: str,
+        message: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        fields: Mapping[str, Any] | None = None,
+    ) -> None:
+        """The fields are more details for programs, next to the code and the message."""
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.headers = headers
+        self.fields = fields
 
 
 def error_response(
@@ -42,10 +53,12 @@ def error_response(
     message: str,
     code: str | None = None,
     headers: Mapping[str, str] | None = None,
+    fields: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
     """Build the answer; the default code is the name of the status, such as not_found."""
-    body = ErrorResponse(error=ErrorDetail(code=code or status.name.lower(), message=message))
-    return JSONResponse(body.model_dump(), status_code=status, headers=headers)
+    detail = ErrorDetail(code=code or status.name.lower(), message=message)
+    body = {"error": {**detail.model_dump(), **(fields or {})}}
+    return JSONResponse(body, status_code=status, headers=headers)
 
 
 def error_doc(status: HTTPStatus, code: str, message: str) -> dict[int | str, dict[str, Any]]:
@@ -61,7 +74,7 @@ def error_doc(status: HTTPStatus, code: str, message: str) -> dict[int | str, di
 
 
 async def _api_error(_request: Request, error: ApiError) -> JSONResponse:
-    return error_response(error.status, error.message, error.code)
+    return error_response(error.status, error.message, error.code, error.headers, error.fields)
 
 
 async def _http_error(_request: Request, error: HTTPException) -> JSONResponse:

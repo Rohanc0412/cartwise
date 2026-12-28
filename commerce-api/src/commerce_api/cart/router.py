@@ -52,7 +52,7 @@ def add_cart_hook(app: FastAPI) -> None:
         limits: dict[str, int] = {}
         if quantities:
             async with sessions() as session:
-                available = await get_available(session, quantities)
+                available = await get_available(session, quantities, old_id)
             # Sold-out items stay in the cart. Products that left the catalog do not.
             limits = {
                 product: min(available[product] or most, most) if product in available else 0
@@ -63,9 +63,9 @@ def add_cart_hook(app: FastAPI) -> None:
     add_rotation_hook(app, on_session_rotated)
 
 
-async def _available(session: AsyncSession, product_id: str) -> int:
+async def _available(session: AsyncSession, product_id: str, session_id: str) -> int:
     """Return the stock. Raise ApiError when the product does not exist or is sold out."""
-    available = (await get_available(session, [product_id])).get(product_id)
+    available = (await get_available(session, [product_id], session_id)).get(product_id)
     if available is None:
         raise product_not_found(product_id)
     if available <= 0:
@@ -75,6 +75,7 @@ async def _available(session: AsyncSession, product_id: str) -> int:
 
 async def _change(
     session: AsyncSession,
+    session_id: str,
     quantities: dict[str, int],
     product_id: str,
     stored: Stored,
@@ -93,14 +94,14 @@ async def _change(
         product_id=product_id,
         quantity=stored.quantity,
         message=message,
-        cart=await price_cart(session, quantities),
+        cart=await price_cart(session, quantities, session_id),
     )
 
 
 @router.get("")
 async def get_cart(visitor: VisitorDep, carts: CartsDep, session: SessionDep) -> Cart:
     """Return the cart with the current prices and stock."""
-    return await price_cart(session, await carts.read(visitor.id))
+    return await price_cart(session, await carts.read(visitor.id), visitor.id)
 
 
 @router.post("/items", responses=PRODUCT_NOT_FOUND | error_doc(*SOLD_OUT) | INVALID_REQUEST)
@@ -113,10 +114,10 @@ async def add_item(
 ) -> CartChange:
     """Add a product, or more of a product that is in the cart already."""
     most = settings.max_units_per_product
-    available = await _available(session, body.product_id)
+    available = await _available(session, body.product_id, visitor.id)
     stored = await carts.add(visitor.id, body.product_id, body.quantity, min(available, most))
     quantities = await carts.read(visitor.id)
-    return await _change(session, quantities, body.product_id, stored, available, most)
+    return await _change(session, visitor.id, quantities, body.product_id, stored, available, most)
 
 
 @router.patch(
@@ -133,12 +134,12 @@ async def update_item(
 ) -> CartChange:
     """Replace the quantity of an item."""
     most = settings.max_units_per_product
-    available = await _available(session, product_id)
+    available = await _available(session, product_id, visitor.id)
     stored = await carts.update(visitor.id, product_id, body.quantity, min(available, most))
     if stored is None:
         raise ApiError(*NOT_IN_CART)
     quantities = await carts.read(visitor.id)
-    return await _change(session, quantities, product_id, stored, available, most)
+    return await _change(session, visitor.id, quantities, product_id, stored, available, most)
 
 
 @router.delete("/items/{product_id}", responses=INVALID_REQUEST)
@@ -147,4 +148,4 @@ async def remove_item(
 ) -> Cart:
     """Remove an item. It is no error when the item is not in the cart."""
     await carts.remove(visitor.id, product_id)
-    return await price_cart(session, await carts.read(visitor.id))
+    return await price_cart(session, await carts.read(visitor.id), visitor.id)

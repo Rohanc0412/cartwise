@@ -1,7 +1,8 @@
-"""Tables of the catalog. After a change here, add an Alembic migration."""
+"""Tables of the catalog and the checkout. After a change here, add an Alembic migration."""
 
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
@@ -15,6 +16,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
@@ -191,3 +193,64 @@ class Inventory(Base):
     available: Mapped[int]
     reserved: Mapped[int]
     version: Mapped[int]
+
+
+class StockAdjustment(Base):
+    """A change of the stock of a product that is not a reservation; the first is its initial stock.
+
+    The sum for a product equals its available, reserved and sold units.
+    """
+
+    __tablename__ = "stock_adjustments"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    product_id: Mapped[str] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    delta: Mapped[int]
+    reason: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Checkout(Base):
+    """A checkout and the state of all its holds: created, confirmed, expired or released."""
+
+    __tablename__ = "checkouts"
+    __table_args__ = (
+        CheckConstraint("status IN ('created', 'confirmed', 'expired', 'released')", name="status"),
+        Index(None, "status", "expires_at"),
+        Index(
+            "uq_checkouts_active_session",
+            "session_hash",
+            unique=True,
+            postgresql_where=text("status = 'created'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Of hash_session_id. The previous one is that before the last sign-in.
+    session_hash: Mapped[str] = mapped_column(index=True)
+    previous_session_hash: Mapped[str | None] = mapped_column(index=True)
+    status: Mapped[str]
+    expires_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Hold(Base):
+    """Units of one product in a checkout, with the price that the order will charge."""
+
+    __tablename__ = "holds"
+    __table_args__ = (
+        UniqueConstraint("checkout_id", "product_id"),
+        # The highest MAX_UNITS_PER_PRODUCT; see settings.py.
+        CheckConstraint("quantity BETWEEN 1 AND 5", name="quantity_range"),
+        CheckConstraint("unit_price >= 0", name="unit_price_not_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    checkout_id: Mapped[UUID] = mapped_column(ForeignKey("checkouts.id"))
+    product_id: Mapped[str] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    quantity: Mapped[int]
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
