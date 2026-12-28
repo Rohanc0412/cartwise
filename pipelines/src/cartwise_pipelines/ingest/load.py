@@ -40,6 +40,9 @@ STOCK_SEED = 20261223
 MAX_STOCK = 200
 SOLD_OUT_SHARE = 0.05
 
+# Two loads at the same time would block each other halfway. Ends with the transaction.
+LOCK_CATALOG = "SELECT pg_advisory_xact_lock(hashtext('cartwise.ingest.load'))"
+
 REMEMBER_EMBEDDED = f"""
 CREATE TEMP TABLE embedded ON COMMIT DROP AS
 SELECT id, title, brand, features FROM ({EMBEDDING_INPUTS}) i WHERE embedding_hash IS NOT NULL
@@ -78,8 +81,7 @@ async def load_catalog(
     if manifest is None:
         raise FileNotFoundError(f"{folder} has no complete clean files")
     async with connection.transaction():
-        # Two loads at the same time would block each other halfway.
-        await connection.execute("SELECT pg_advisory_xact_lock(hashtext('cartwise.ingest.load'))")
+        await connection.execute(LOCK_CATALOG)
         products = await connection.fetchval("SELECT count(*) FROM products")
         if keep_bigger and products > manifest.rows["products"]:
             raise ValueError(

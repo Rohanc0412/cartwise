@@ -493,6 +493,209 @@
         }
       }
     },
+    "/auth/sample-shoppers": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "List Sample Shoppers",
+        "description": "List the shoppers that a visitor can sign in as.",
+        "operationId": "list_sample_shoppers_auth_sample_shoppers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleShoppers"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "no_sample_shoppers",
+                    "message": "There are no sample shoppers yet: run make sample-shoppers"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sign-in": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Sign In",
+        "description": "Continue the session as a sample shopper, under a new session ID.",
+        "operationId": "sign_in_auth_sign_in_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "redis_unavailable",
+                    "message": "Redis does not answer"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "shopper_not_found",
+                    "message": "No sample shopper has this id"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "session_changed",
+                    "message": "The session changed during the sign-in"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "shopper_id: Field required"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sign-out": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Sign Out",
+        "description": "End the session; the next request starts a new one as a guest.",
+        "operationId": "sign_out_auth_sign_out_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "redis_unavailable",
+                    "message": "Redis does not answer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Get Me",
+        "description": "Tell who the visitor is; a new visitor gets a session as a guest.",
+        "operationId": "get_me_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "redis_unavailable",
+                    "message": "Redis does not answer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -720,6 +923,27 @@
         "type": "object",
         "title": "Health",
         "description": "Answer of the health checks."
+      },
+      "Me": {
+        "properties": {
+          "shopper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Shopper"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a guest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shopper"
+        ],
+        "title": "Me",
+        "description": "Who the visitor is."
       },
       "PriceLimit": {
         "anyOf": [
@@ -1113,6 +1337,81 @@
         "type": "integer",
         "exclusiveMaximum": 2147483648.0,
         "minimum": 1.0
+      },
+      "SampleShoppers": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Shopper"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "SampleShoppers"
+      },
+      "Shopper": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "Stands for the reviewer, whose real ID is not public",
+            "examples": [
+              "3f0c9a4be2d15768"
+            ]
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "examples": [
+              "Maya Torres"
+            ]
+          },
+          "top_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Top Categories",
+            "description": "Up to 3 categories with the most reviews of the shopper, the first has most",
+            "examples": [
+              [
+                "Lab & Scientific Products",
+                "Power & Hand Tools"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "top_categories"
+        ],
+        "title": "Shopper",
+        "description": "A sample shopper. The names are invented; the reviews behind them are real."
+      },
+      "SignIn": {
+        "properties": {
+          "shopper_id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Shopper Id",
+            "description": "The id of a sample shopper",
+            "examples": [
+              "3f0c9a4be2d15768"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "shopper_id"
+        ],
+        "title": "SignIn"
       },
       "Star": {
         "type": "string",

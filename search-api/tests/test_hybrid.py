@@ -179,7 +179,7 @@ def test_the_model_does_not_see_the_excluded_words(catalog_settings: Settings) -
 
         return encode
 
-    with TestClient(create_app(catalog_settings, load, lambda _: None)) as client:
+    with TestClient(create_app(catalog_settings, load, lambda _: None, None)) as client:
         search(client, "wireless headset -gaming")
 
     assert encoded == ["wireless headset"]

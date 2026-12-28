@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { AccountMenu } from "@/components/account-menu";
 import { CategoryMenu } from "@/components/category-menu";
 import { HeaderSearch } from "@/components/header-search";
 import { SearchForm } from "@/components/search-form";
@@ -45,6 +46,7 @@ export function SiteHeader() {
           <div className="hidden sm:block">
             <ThemeToggle />
           </div>
+          <AccountMenu />
           <Button asChild variant="ghost" size="icon" className="relative [&_svg]:size-5">
             {/* The page and the real count arrive with the cart, in step W3.7. */}
             <Link href="/cart" prefetch={false} aria-label="Cart, 0 items">

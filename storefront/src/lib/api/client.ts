@@ -45,6 +45,15 @@ export const commerceApi = createClient<CommercePaths>({
   fetch: fetchWithTimeout,
 });
 
+/**
+ * commerce-api for endpoints that need the session cookie; only for the browser. The address is part
+ * of the store itself, and next.config.ts passes the requests on.
+ */
+export const sessionApi = createClient<CommercePaths>({
+  baseUrl: "/api/commerce",
+  fetch: fetchWithTimeout,
+});
+
 export const searchApi = createClient<SearchPaths>({
   baseUrl:
     process.env.SEARCH_API_URL ||

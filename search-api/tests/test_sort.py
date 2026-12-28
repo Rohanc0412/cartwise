@@ -191,7 +191,7 @@ def test_the_best_products_are_those_of_the_model(catalog_settings: Settings) ->
     def cheapest_first(_query: str, features: Sequence[Sequence[float]]) -> list[float]:
         return [-row[FEATURES.index("log_price")] for row in features]
 
-    with TestClient(create_app(settings, load_fake, lambda _: cheapest_first)) as client:
+    with TestClient(create_app(settings, load_fake, lambda _: cheapest_first, None)) as client:
         best = ids(search(client, QUERY, mode="reranked"))
         dearest_first = ids(search(client, QUERY, mode="reranked", sort="price_desc"))
     with running(settings) as client:

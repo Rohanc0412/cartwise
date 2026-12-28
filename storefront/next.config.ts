@@ -27,6 +27,14 @@ const nextConfig: NextConfig = {
     // The photos of the catalog
     remotePatterns: [{ protocol: "https", hostname: "m.media-amazon.com", pathname: "/images/**" }],
   },
+  // The browser reaches the session endpoints through this address of the store itself. It would not
+  // send their SameSite cookie from localhost:3100 to 127.0.0.1:8101, which is another site.
+  rewrites: async () => [
+    {
+      source: "/api/commerce/:path*",
+      destination: `${process.env.COMMERCE_API_URL || "http://127.0.0.1:8101"}/:path*`,
+    },
+  ],
   cacheComponents: true,
   // src/proxy.ts adds this to the user agent of the pages that wait for generateMetadata. It takes
   // the place of the bots listed by Next.js, which need the same only on those pages.

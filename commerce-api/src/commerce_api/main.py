@@ -16,6 +16,9 @@ from commerce_api.catalog.router import router as catalog_router
 from commerce_api.db import SessionDep, open_sessions
 from commerce_api.errors import ApiError, add_error_handlers, error_doc
 from commerce_api.logs import REQUEST_ID_HEADER, RequestLogMiddleware, configure_logging
+from commerce_api.redis_client import open_redis
+from commerce_api.sessions.router import router as sessions_router
+from commerce_api.sessions.store import RotationHook, SessionStore
 from commerce_api.settings import Settings
 
 SERVICE_NAME = "commerce-api"
@@ -38,18 +41,25 @@ class Health(BaseModel):
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the application; without settings it reads them from the environment at startup."""
     configure_logging()
+    rotation_hooks: list[RotationHook] = []
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with open_sessions((settings or Settings()).database_url) as sessions:
+        current = settings or Settings()
+        async with open_sessions(current.database_url) as sessions, open_redis(current) as redis:
+            app.state.settings = current
             app.state.sessions = sessions
+            app.state.redis = redis
+            app.state.session_store = SessionStore(redis, rotation_hooks)
             yield
 
     app = FastAPI(title=SERVICE_NAME, lifespan=lifespan)
+    app.state.rotation_hooks = rotation_hooks
     # The last one added is the outermost, so answers to crashes get the CORS headers too.
     app.add_middleware(RequestLogMiddleware)
     app.add_middleware(
         CORSMiddleware,
+        # For the catalog. The browser calls /auth through the storefront: see its next.config.ts.
         allow_origins=STOREFRONT_ORIGINS,
         allow_methods=["GET"],
         allow_headers=[REQUEST_ID_HEADER],
@@ -57,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     add_error_handlers(app)
     app.include_router(catalog_router)
+    app.include_router(sessions_router)
 
     @app.get("/health", tags=["health"])
     async def health() -> Health:

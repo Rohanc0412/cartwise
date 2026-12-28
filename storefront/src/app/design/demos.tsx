@@ -4,6 +4,7 @@
 
 import { type ComponentProps, useState } from "react";
 
+import { AccountPanel } from "@/components/account-menu";
 import { ErrorState } from "@/components/error-state";
 import { FilterChip } from "@/components/filter-chip";
 import { LoadMore } from "@/components/load-more";
@@ -12,6 +13,7 @@ import { Price } from "@/components/price";
 import { QuantityStepper } from "@/components/quantity-stepper";
 import { QueryProvider } from "@/components/query-provider";
 import { SearchCombobox } from "@/components/search-combobox";
+import { ShopperList } from "@/components/shopper-list";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -45,6 +47,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { toast } from "@/components/ui/toast";
+import type { Shopper } from "@/lib/session-queries";
 
 const SORTS = {
   popularity: "Most popular",
@@ -303,4 +306,30 @@ export function LoadMoreDemo() {
     },
   };
   return <LoadMore query={query} shown={shown} total={72} noun="products" />;
+}
+
+const SHOPPERS: Shopper[] = [
+  {
+    id: "maya",
+    display_name: "Maya Torres",
+    top_categories: ["Fasteners", "Adhesives, Sealants & Lubricants", "Cutting Tools"],
+  },
+  { id: "owen", display_name: "Owen Clarke", top_categories: ["Lab & Scientific Products"] },
+  { id: "hana", display_name: "Hana Sato", top_categories: [] },
+];
+
+export function ShopperListDemo({ choosing }: { choosing?: boolean }) {
+  const [current, setCurrent] = useState("maya");
+  return (
+    <ShopperList
+      shoppers={SHOPPERS}
+      currentId={current}
+      choosingId={choosing ? "owen" : undefined}
+      onChoose={({ id }) => setCurrent(id)}
+    />
+  );
+}
+
+export function AccountPanelDemo() {
+  return <AccountPanel shopper={SHOPPERS[0]} onSwitch={() => {}} onSignOut={() => {}} />;
 }

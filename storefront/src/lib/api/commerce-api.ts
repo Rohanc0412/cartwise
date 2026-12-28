@@ -84,6 +84,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/sample-shoppers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sample Shoppers
+         * @description List the shoppers that a visitor can sign in as.
+         */
+        get: operations["list_sample_shoppers_auth_sample_shoppers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign In
+         * @description Continue the session as a sample shopper, under a new session ID.
+         */
+        post: operations["sign_in_auth_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Out
+         * @description End the session; the next request starts a new one as a guest.
+         */
+        post: operations["sign_out_auth_sign_out_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Me
+         * @description Tell who the visitor is; a new visitor gets a session as a guest.
+         */
+        get: operations["get_me_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -230,6 +310,14 @@ export interface components {
              * @default commerce-api
              */
             service: string;
+        };
+        /**
+         * Me
+         * @description Who the visitor is.
+         */
+        Me: {
+            /** @description Null for a guest */
+            shopper: components["schemas"]["Shopper"] | null;
         };
         PriceLimit: number | string;
         /**
@@ -430,6 +518,46 @@ export interface components {
         /** @enum {string} */
         ReviewSort: "newest" | "most_helpful" | "highest" | "lowest";
         RowId: number;
+        /** SampleShoppers */
+        SampleShoppers: {
+            /** Items */
+            items: components["schemas"]["Shopper"][];
+        };
+        /**
+         * Shopper
+         * @description A sample shopper. The names are invented; the reviews behind them are real.
+         */
+        Shopper: {
+            /**
+             * Id
+             * @description Stands for the reviewer, whose real ID is not public
+             * @example 3f0c9a4be2d15768
+             */
+            id: string;
+            /**
+             * Display Name
+             * @example Maya Torres
+             */
+            display_name: string;
+            /**
+             * Top Categories
+             * @description Up to 3 categories with the most reviews of the shopper, the first has most
+             * @example [
+             *       "Lab & Scientific Products",
+             *       "Power & Hand Tools"
+             *     ]
+             */
+            top_categories: string[];
+        };
+        /** SignIn */
+        SignIn: {
+            /**
+             * Shopper Id
+             * @description The id of a sample shopper
+             * @example 3f0c9a4be2d15768
+             */
+            shopper_id: string;
+        };
         /** @enum {string} */
         Star: "1" | "2" | "3" | "4" | "5";
         /** @enum {string} */
@@ -678,6 +806,207 @@ export interface operations {
                      *       "error": {
                      *         "code": "invalid_request",
                      *         "message": "limit: Input should be less than or equal to 100"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_sample_shoppers_auth_sample_shoppers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleShoppers"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "no_sample_shoppers",
+                     *         "message": "There are no sample shoppers yet: run make sample-shoppers"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sign_in_auth_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "shopper_not_found",
+                     *         "message": "No sample shopper has this id"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "session_changed",
+                     *         "message": "The session changed during the sign-in"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "shopper_id: Field required"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sign_out_auth_sign_out_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_me_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
                      *       }
                      *     }
                      */

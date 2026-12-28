@@ -14,7 +14,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 .PHONY: help setup check lint lint-python lint-storefront typecheck typecheck-python \
 	typecheck-storefront test test-python test-storefront test-images test-commerce test-search \
 	test-pipelines test-evals build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
-	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample \
+	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample sample-shoppers \
 	index embeddings-sanity eval-pool eval-judge label eval-agreement eval-search \
 	train-search-ranker gen-client check-client test-e2e ui-shots
 
@@ -143,12 +143,17 @@ ingest-profile: ## Print a profile of the downloaded data; CATEGORY defaults to 
 ingest-load: ## Clean the downloaded data and load it into Postgres; CATEGORY defaults to .env
 	uv run python -m cartwise_pipelines.ingest.clean $(CATEGORY)
 	uv run python -m cartwise_pipelines.ingest.load $(CATEGORY)
+	$(MAKE) sample-shoppers
 
 ingest-sample: ## Load the 5,000-product sample from git; FORCE=1 lets it replace a bigger catalog
 	uv run python -m cartwise_pipelines.ingest.load --sample $(if $(filter 1,$(FORCE)),--force)
+	$(MAKE) sample-shoppers
 
 ingest-build-sample: ## Write the sample again from the clean files of ingest-load
 	uv run python -m cartwise_pipelines.ingest.sample
+
+sample-shoppers: ## Choose the shoppers that visitors can sign in as; both loads run it at the end
+	uv run python -m cartwise_pipelines.sample_shoppers
 
 index: ## Embed the products whose text or model changed; run it again to finish a stopped run
 	uv run python -m cartwise_pipelines.embeddings.embed_products

@@ -3,7 +3,7 @@
 from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from search_api.errors import ApiError, error_doc
 from search_api.search.autocomplete import Autocompleter
@@ -11,7 +11,18 @@ from search_api.search.hybrid import Searcher
 from search_api.search.products import SearchTimeout
 from search_api.search.schemas import AutocompleteQuery, SearchQuery, SearchResults, Suggestion
 
-router = APIRouter()
+
+async def _usable(request: Request) -> None:
+    """Let requests that come during the start wait for its end."""
+    await request.app.state.warm_up.usable()
+
+
+MODELS_UNAVAILABLE = (
+    HTTPStatus.SERVICE_UNAVAILABLE,
+    "models_unavailable",
+    "The models are not loaded",
+)
+router = APIRouter(dependencies=[Depends(_usable)], responses=error_doc(*MODELS_UNAVAILABLE))
 
 SEARCH_TIMEOUT = (HTTPStatus.GATEWAY_TIMEOUT, "search_timeout", "The search took too long")
 INVALID_AUTOCOMPLETE = (
