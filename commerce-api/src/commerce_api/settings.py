@@ -29,7 +29,13 @@ class Settings(BaseSettings):
     redis_port: int = 6389
     session_secret: SecretStr = Field(SecretStr(DEVELOPMENT_SECRET), min_length=16)
     # For the cart and the checkout, so that a cart never holds more than the checkout accepts.
-    max_units_per_product: int = Field(5, ge=1)
+    # A higher maximum needs a migration: the table holds has CHECK (quantity BETWEEN 1 AND 5).
+    max_units_per_product: int = Field(5, ge=1, le=5)
+    hold_ttl: int = Field(600, ge=1)  # Seconds
+    hold_sweep_seconds: float = Field(15, gt=0)
+    checkout_holds_per_minute: int = Field(10, ge=1)
+    # naive oversells on purpose, to show why atomic is needed.
+    inventory_mode: Literal["atomic", "naive"] = "atomic"
 
     @model_validator(mode="after")
     def _own_secret_in_production(self) -> Self:

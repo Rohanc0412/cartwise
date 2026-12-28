@@ -63,6 +63,15 @@ def test_the_limit_per_product_is_5_unless_set(
         Settings()
 
 
+def test_a_limit_above_the_check_of_the_database_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAX_UNITS_PER_PRODUCT", "6")
+
+    with pytest.raises(ValidationError, match="max_units_per_product"):
+        Settings()
+
+
 def test_an_empty_session_secret_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "")
 

@@ -83,7 +83,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | to `created` | `POST /checkout/holds`, when the shopper starts checkout | `available - qty`, `reserved + qty` |
 | `created` to `confirmed` | `POST /checkout`, in the order transaction | `reserved - qty` (the units are now sold) |
-| `created` to `expired` | The sweeper, a background job that runs every 5 seconds | `reserved - qty`, `available + qty` |
+| `created` to `expired` | The sweeper, a background job that runs every 15 seconds | `reserved - qty`, `available + qty` |
 | `created` to `released` | The API, when the shopper cancels, or `POST /checkout/holds`, when it replaces the checkout | `reserved - qty`, `available + qty` |
 
 - **The TTL is 10 minutes**, a setting. That is enough to enter an address and a card, and short enough
@@ -200,14 +200,18 @@ uses the same authorization.
 
 | Invariant | Enforced by | Test |
 | --- | --- | --- |
-| **sold + available + held = starting stock**, for every product | Conditional updates; checkout state and stock change in one transaction | Many concurrent buyers, more than the stock, with random cancels, new checkouts, expiries and crashes. Compare during and after the run, reading all values in one statement |
+| **Sum of adjustments = available + reserved + sold**, for every product | Conditional updates; checkout state and stock change in one transaction, and so do an adjustment and its stock change | Many concurrent buyers, more than the stock, with random cancels, new checkouts, expiries and crashes. Compare during and after the run, reading all values in one statement |
 | **No order without a hold** | `orders.checkout_id` and `order_items.hold_id` are `NOT NULL`, `UNIQUE` and foreign keys | Every order has a `confirmed` checkout, and every order item has its hold. Pay for an expired, a released and an already confirmed checkout: no order |
 | **No two orders for one idempotency key** | Unique `(checkout_id, key)`, and unique `orders.checkout_id`, which outlives the 24 hours: a key belongs to one checkout, and a checkout has at most one order | Send the same request many times at once: one order, and every answer is that order or 409. Kill the process at each step, then retry |
 | **A session never exceeds its limits** | The constraints under [Limits](#limits) | Start many checkouts at once in one session: one is active, and only its units are held |
 | **The order charges the locked price** | Order items copy `unit_price` from the holds | Change the catalog price between the hold and the payment |
 
-- `sold` is the sum of the order quantities. The test records the starting stock, because the schema
-  does not store it. Restocks and refunds do not exist yet; they would add terms to the equation.
+- The table `stock_adjustments` is the ledger of every stock change that is not a reservation: product,
+  delta, reason and time. The catalog load records the starting stock of each new product in it, and
+  `adjust_stock` records every later change, such as a restock, together with the change itself.
+- So a direct `UPDATE` of `inventory` breaks the invariant, and `make invariants` fails.
+- `sold` is the sum of the order quantities. Until orders exist, it is the sum of the holds of
+  `confirmed` checkouts.
 - `held` is checked twice: `inventory.reserved` must equal the sum of the holds of `created` checkouts.
 - The same concurrent test must **fail** for option 1. Otherwise it does not prove anything.
 

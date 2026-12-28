@@ -16,7 +16,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 	test-pipelines test-evals build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
 	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample sample-shoppers \
 	index embeddings-sanity eval-pool eval-judge label eval-agreement eval-search \
-	train-search-ranker gen-client check-client test-e2e ui-shots
+	train-search-ranker gen-client check-client test-e2e ui-shots invariants
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -111,6 +111,9 @@ check-client: ## Fail if the API types of the storefront differ from what gen-cl
 		diff -u $(CLIENT_DIR)/$$file $(CLIENT_CHECK_DIR)/$$file || \
 			{ echo "The API types are out of date: run make gen-client"; exit 1; }; \
 	done
+
+invariants: ## Check that no unit of stock is lost or sold twice; expired holds need a running API
+	uv run python scripts/invariants.py
 
 infra-up: ## Start the backing services and wait until they are healthy
 	docker compose up -d --wait

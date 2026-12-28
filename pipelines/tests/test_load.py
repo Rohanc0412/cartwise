@@ -86,6 +86,26 @@ async def test_a_load_keeps_the_stock_of_existing_products(
     assert [tuple(row) for row in stock] == [(7, 2, 9)]
 
 
+async def test_the_initial_stock_is_recorded_once(
+    database: asyncpg.Connection, folder: Path, raw_files: CategoryFiles, tmp_path: Path
+) -> None:
+    clean_category(raw_files, tmp_path / "few", cap=1, min_reviews=2)
+    # The second load adds products, the third changes nothing, the last removes products.
+    for source, products in (
+        (tmp_path / "few", 1),
+        (folder, 7),
+        (folder, 7),
+        (tmp_path / "few", 1),
+    ):
+        await load_catalog(database, source)
+
+        rows = await database.fetch("SELECT product_id, delta, reason FROM stock_adjustments")
+        assert len(rows) == products
+        assert {tuple(row) for row in rows} == {
+            (product_id, starting_stock(product_id), "initial load") for product_id, _, _ in rows
+        }
+
+
 async def test_a_failed_load_changes_nothing(database: asyncpg.Connection, folder: Path) -> None:
     await load_catalog(database, folder)
     before = await snapshot(database)

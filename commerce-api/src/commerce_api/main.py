@@ -18,6 +18,9 @@ from commerce_api.cart.store import CartStore
 from commerce_api.catalog.router import router as catalog_router
 from commerce_api.db import SessionDep, open_sessions
 from commerce_api.errors import ApiError, add_error_handlers, error_doc
+from commerce_api.inventory.router import add_checkout_hook
+from commerce_api.inventory.router import router as checkout_router
+from commerce_api.inventory.sweeper import sweeping
 from commerce_api.logs import REQUEST_ID_HEADER, RequestLogMiddleware, configure_logging
 from commerce_api.redis_client import open_redis
 from commerce_api.sessions.router import router as sessions_router
@@ -49,7 +52,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         current = settings or Settings()
-        async with open_sessions(current.database_url) as sessions, open_redis(current) as redis:
+        if current.inventory_mode == "naive":
+            logger.warning("INVENTORY_MODE=naive oversells; it is only for demonstrations")
+        async with (
+            open_sessions(current.database_url) as sessions,
+            open_redis(current) as redis,
+            sweeping(sessions.begin, current.hold_sweep_seconds),
+        ):
             app.state.settings = current
             app.state.sessions = sessions
             app.state.redis = redis
@@ -60,12 +69,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=SERVICE_NAME, lifespan=lifespan)
     app.state.rotation_hooks = rotation_hooks
     add_cart_hook(app)
+    add_checkout_hook(app)
     # The last one added is the outermost, so answers to crashes get the CORS headers too.
     app.add_middleware(RequestLogMiddleware)
     app.add_middleware(
         CORSMiddleware,
-        # For the catalog. The browser calls /auth and /cart through the storefront: see its
-        # next.config.ts.
+        # For the catalog. The browser calls /auth, /cart and /checkout through the storefront:
+        # see its next.config.ts.
         allow_origins=STOREFRONT_ORIGINS,
         allow_methods=["GET"],
         allow_headers=[REQUEST_ID_HEADER],
@@ -75,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(catalog_router)
     app.include_router(sessions_router)
     app.include_router(cart_router)
+    app.include_router(checkout_router)
 
     @app.get("/health", tags=["health"])
     async def health() -> Health:

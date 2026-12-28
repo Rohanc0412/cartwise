@@ -228,6 +228,28 @@ export interface paths {
         patch: operations["update_item_cart_items__product_id__patch"];
         trace?: never;
     };
+    "/checkout/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Checkout
+         * @description Hold the stock and the prices of the cart for a limited time.
+         *
+         *     A new checkout releases the holds of the last one. If it fails, those stay.
+         */
+        post: operations["start_checkout_checkout_holds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -421,6 +443,63 @@ export interface components {
              */
             items: components["schemas"]["CategoryNode"][];
         };
+        /**
+         * CheckoutConflict
+         * @description Why nothing is held: cart_empty or out_of_stock.
+         */
+        CheckoutConflict: {
+            error: components["schemas"]["ConflictDetail"];
+        };
+        /**
+         * CheckoutHolds
+         * @description A checkout, with the stock that it holds until it expires.
+         */
+        CheckoutHolds: {
+            /**
+             * Checkout Id
+             * Format: uuid
+             */
+            checkout_id: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Items
+             * @description Sorted by title
+             */
+            items: components["schemas"]["HeldItem"][];
+            /**
+             * Sold Out Items
+             * @description Items of the cart that are left out, because they are sold out
+             */
+            sold_out_items: components["schemas"]["CartItem"][];
+            /**
+             * Total
+             * @description Sum of the line totals of items
+             * @example 39.98
+             */
+            total: string;
+        };
+        /** ConflictDetail */
+        ConflictDetail: {
+            /**
+             * Code
+             * @description Stable name of the error, for programs
+             */
+            code: string;
+            /**
+             * Message
+             * @description Explanation for people; the text may change
+             */
+            message: string;
+            /**
+             * Short Items
+             * @description Empty when the cart is empty
+             */
+            short_items: components["schemas"]["ShortItem"][];
+        };
         /** ErrorDetail */
         ErrorDetail: {
             /**
@@ -457,6 +536,35 @@ export interface components {
              * @default commerce-api
              */
             service: string;
+        };
+        /** HeldItem */
+        HeldItem: {
+            /**
+             * Product Id
+             * @example B01AGPTD1U
+             */
+            product_id: string;
+            /**
+             * Title
+             * @example Nitrile Gloves, Box of 100
+             */
+            title: string;
+            /**
+             * Quantity
+             * @example 2
+             */
+            quantity: number;
+            /**
+             * Unit Price
+             * @description In US dollars. The order charges it, also if the price changes before
+             * @example 19.99
+             */
+            unit_price: string;
+            /**
+             * Line Total
+             * @example 39.98
+             */
+            line_total: string;
         };
         /** ItemUpdate */
         ItemUpdate: {
@@ -713,6 +821,24 @@ export interface components {
              *     ]
              */
             top_categories: string[];
+        };
+        /** ShortItem */
+        ShortItem: {
+            /**
+             * Product Id
+             * @example B01AGPTD1U
+             */
+            product_id: string;
+            /**
+             * Requested
+             * @example 3
+             */
+            requested: number;
+            /**
+             * Available
+             * @example 1
+             */
+            available: number;
         };
         /** SignIn */
         SignIn: {
@@ -1434,6 +1560,86 @@ export interface operations {
                      *       "error": {
                      *         "code": "invalid_request",
                      *         "message": "quantity: Input should be greater than or equal to 1"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    start_checkout_checkout_holds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutHolds"];
+                };
+            };
+            /** @description cart_empty or out_of_stock; nothing new is held */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutConflict"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "quantity_limit",
+                     *         "message": "You can have at most 5 of one product"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "rate_limited",
+                     *         "message": "Too many checkouts; try again in 42 seconds"
                      *       }
                      *     }
                      */
