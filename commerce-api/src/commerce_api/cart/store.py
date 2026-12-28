@@ -47,6 +47,22 @@ redis.call('EXPIRE', cart, ARGV[2])
 """
 )
 
+# KEYS[3]: the mark of the order. ARGV: TTL, then pairs of product and quantity.
+_TAKE_OUT = (
+    _FOLLOW
+    + """
+if not redis.call('SET', KEYS[3], 1, 'NX', 'EX', ARGV[1]) then return end
+for i = 2, #ARGV, 2 do
+    local before = tonumber(redis.call('HGET', cart, ARGV[i]))
+    if before and before > tonumber(ARGV[i + 1]) then
+        redis.call('HSET', cart, ARGV[i], before - tonumber(ARGV[i + 1]))
+    elseif before then
+        redis.call('HDEL', cart, ARGV[i])
+    end
+end
+"""
+)
+
 # KEYS[3]: the cart of the new session. ARGV: TTL, default limit, then pairs of product and limit.
 _MERGE = (
     _FOLLOW
@@ -88,6 +104,7 @@ class CartStore:
         self._read = redis.register_script(_READ)
         self._put = redis.register_script(_PUT)
         self._remove = redis.register_script(_REMOVE)
+        self._take_out = redis.register_script(_TAKE_OUT)
         self._merge = redis.register_script(_MERGE)
 
     async def read(self, session_id: str) -> dict[str, int]:
@@ -111,6 +128,17 @@ class CartStore:
 
     async def remove(self, session_id: str, product_id: str) -> None:
         await self._remove(keys=_keys(session_id), args=[product_id, CART_TTL_SECONDS])
+
+    async def take_out(self, session_id: str, order_id: str, quantities: Mapping[str, int]) -> None:
+        """Remove the units of an order; what else is in the cart stays.
+
+        Only the first call for an order has an effect. Its mark lasts longer than the idempotency
+        key, so a replay never removes what the shopper added after the order.
+        """
+        args: list[str | int] = [CART_TTL_SECONDS]
+        for product_id, quantity in quantities.items():
+            args += [product_id, quantity]
+        await self._take_out(keys=[*_keys(session_id), f"cart-ordered:{order_id}"], args=args)
 
     async def merge(
         self, old_id: str, new_id: str, limits: Mapping[str, int], default_limit: int

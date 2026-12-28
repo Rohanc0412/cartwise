@@ -46,6 +46,17 @@ def test_migrations_match_the_models(config: Config) -> None:
     command.check(config)  # Raises when autogenerate would find a difference.
 
 
+def test_the_new_column_has_statistics(config: Config, postgres_url: str) -> None:
+    """Without them, Postgres does not use the vector index for semantic search."""
+    command.downgrade(config, "0009")
+    execute(postgres_url, PRODUCT)
+
+    command.upgrade(config, "head")
+
+    statistics = "SELECT null_frac FROM pg_stats WHERE attname = 'discontinued_at'"
+    assert execute(postgres_url, statistics) == ["1.0"]
+
+
 def test_downgrade_leaves_nothing_behind(config: Config, postgres_url: str) -> None:
     command.downgrade(config, "base")
 
@@ -76,6 +87,8 @@ def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> No
         "brands USING gin (name gin_trgm_ops)",
         "checkouts USING btree (status, expires_at)",
         "checkouts USING btree (session_hash) WHERE (status = 'created'::text)",
+        "order_items USING btree (product_id)",
+        "outbox_events USING btree (id) WHERE (published_at IS NULL)",
         "products USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')",
     ):
         assert index in definitions
@@ -94,6 +107,11 @@ def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> No
         ("UPDATE products SET price = -1", "price"),
         ("UPDATE products SET brand_id = 7", "brand_id"),
         ("UPDATE products SET category_id = 7", "category_id"),
+        (
+            "WITH c AS (INSERT INTO categories VALUES (1, 'A', NULL, 'A') RETURNING id)"
+            " UPDATE products SET discontinued_at = now(), category_id = 1",
+            "discontinued_is_unlisted",
+        ),
     ],
 )
 def test_database_rejects_invalid_rows(

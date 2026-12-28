@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from search_api.search.keyword import ENGLISH
 from search_api.search.products import (
+    FOR_SALE,
     PRODUCTS,
     Hit,
     SearchFilters,
@@ -109,7 +110,7 @@ async def _rank_few(
     """
     matches = (
         select(PRODUCTS.c.id, PRODUCTS.c.embedding)
-        .where(PRODUCTS.c.embedding.is_not(None), *conditions)
+        .where(PRODUCTS.c.embedding.is_not(None), FOR_SALE, *conditions)
         .limit(EXACT_LIMIT + 1)
         .cte("matches")
         .prefix_with("MATERIALIZED", dialect="postgresql")
@@ -142,7 +143,7 @@ async def _scan_index(
     distance = PRODUCTS.c.embedding.cosine_distance(list(embedding))
     statement = (
         select(PRODUCTS.c.id, (1 - distance).label("similarity"))
-        .where(PRODUCTS.c.embedding.is_not(None), *conditions)
+        .where(PRODUCTS.c.embedding.is_not(None), FOR_SALE, *conditions)
         .limit(limit)
     )
     rows = (await session.execute(statement.order_by(distance))).all()

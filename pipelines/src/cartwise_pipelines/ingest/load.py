@@ -3,6 +3,9 @@
 Everything happens in one transaction. Afterwards the tables hold exactly the rows of the files,
 so a second run changes nothing. Products that already exist keep their stock and their embedding;
 when the text behind an embedding changed, its hash is cleared, so that make index replaces it.
+
+One exception: a product with orders is never deleted. It keeps its stock and is marked as
+discontinued, which hides it from shoppers, until a later load brings it back.
 """
 
 import argparse
@@ -40,6 +43,8 @@ STOCK_SEED = 20261223
 MAX_STOCK = 200
 SOLD_OUT_SHARE = 0.05
 INITIAL_LOAD = "initial load"
+# Not in TABLES: their rows come and go with those of the products.
+CHANGED_TOO = ("stock_adjustments", "holds")
 
 # Two loads at the same time would block each other halfway. Ends with the transaction.
 LOCK_CATALOG = "SELECT pg_advisory_xact_lock(hashtext('cartwise.ingest.load'))"
@@ -56,6 +61,21 @@ FROM embedded old JOIN ({EMBEDDING_INPUTS}) new USING (id)
 WHERE p.id = old.id
     AND (old.title, old.brand, old.features) IS DISTINCT FROM (new.title, new.brand, new.features)
 """  # noqa: S608
+
+# Orders start with a change of checkouts. So this waits for the orders in progress, and the rest of
+# the load sees them; new ones wait, or are answered with 503, until the load ends.
+LOCK_ORDERS = "LOCK TABLE checkouts IN SHARE MODE"
+# Without its brand and category, because the load can delete them or give their ids to others.
+DISCONTINUE = """
+UPDATE products p SET discontinued_at = now(), brand_id = NULL, category_id = NULL
+WHERE discontinued_at IS NULL
+    AND NOT EXISTS (SELECT FROM staging_products s WHERE s.id = p.id)
+    AND EXISTS (SELECT FROM order_items o WHERE o.product_id = p.id)
+"""
+BRING_BACK = """
+UPDATE products p SET discontinued_at = NULL
+FROM staging_products s WHERE s.id = p.id AND p.discontinued_at IS NOT NULL
+"""
 
 
 def starting_stock(product_id: str) -> int:
@@ -74,7 +94,9 @@ async def load_catalog(
     batch_rows: int = BATCH_ROWS,
     keep_bigger: bool = False,
 ) -> dict[str, int]:
-    """Make the tables equal to the files and return the number of rows per table.
+    """Make the tables equal to the files, except for products with orders.
+
+    Return the number of rows per table.
 
     With keep_bigger, fail when the database holds more products than the files.
     """
@@ -83,7 +105,9 @@ async def load_catalog(
         raise FileNotFoundError(f"{folder} has no complete clean files")
     async with connection.transaction():
         await connection.execute(LOCK_CATALOG)
-        products = await connection.fetchval("SELECT count(*) FROM products")
+        products = await connection.fetchval(
+            "SELECT count(*) FROM products WHERE discontinued_at IS NULL"
+        )
         if keep_bigger and products > manifest.rows["products"]:
             raise ValueError(
                 f"nothing loaded: the database holds {products:,} products and the sample only"
@@ -96,14 +120,20 @@ async def load_catalog(
             rows = await _stage(connection, table, lines, batch_rows)
             if table.file and rows != manifest.rows[table.name]:
                 raise ValueError(f"{file} has {rows} rows, not {manifest.rows[table.name]}")
+            if table.name == "products":
+                await connection.execute(BRING_BACK)  # First: a discontinued one has no category.
             await connection.execute(_upsert(table))
             logger.info("loaded", extra={"table": table.name})
+        await connection.execute(LOCK_ORDERS)
+        await connection.execute(DISCONTINUE)
         for table in reversed(TABLES):
             await connection.execute(_delete_missing(table))
         await connection.execute(CLEAR_CHANGED)
+    # Old statistics can make Postgres sort all products instead of using the vector index.
+    for name in (*(table.name for table in TABLES), *CHANGED_TOO):
+        await connection.execute(f"ANALYZE {name}")
     counts = {}
     for table in TABLES:
-        await connection.execute(f"ANALYZE {table.name}")
         counts[table.name] = await connection.fetchval(f"SELECT count(*) FROM {table.name}")  # noqa: S608
     if not counts["bought_together"]:
         logger.info("the source has no links for these products; bought_together stays empty")
@@ -157,10 +187,15 @@ def _upsert(table: Table) -> str:
 
 def _delete_missing(table: Table) -> str:
     same = " AND ".join(f"s.{column} = t.{column}" for column in table.columns[: table.key])
-    return (
+    statement = (
         f"DELETE FROM {table.name} t"  # noqa: S608
         f" WHERE NOT EXISTS (SELECT FROM staging_{table.name} s WHERE {same})"
     )
+    if table.name in ("products", "inventory"):  # See DISCONTINUE.
+        statement += (
+            f" AND NOT EXISTS (SELECT FROM order_items o WHERE o.product_id = t.{table.columns[0]})"
+        )
+    return statement
 
 
 def _stock_lines(folder: Path) -> Iterator[bytes]:

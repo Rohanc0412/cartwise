@@ -32,6 +32,8 @@ from commerce_api.pagination import Order, Text, Timestamp, fetch_page
 
 LOW_STOCK_BELOW = 5
 
+# Every query of products for shoppers needs it: the others are kept only for their orders.
+FOR_SALE = Product.discontinued_at.is_(None)
 # For a query that selects from products.
 FIRST_IMAGE = (
     select(ProductImage.url)
@@ -118,9 +120,11 @@ REVIEW_ORDERS: dict[ReviewSort, Order] = {
 
 
 async def list_products(session: AsyncSession, query: ProductQuery) -> ProductPage:
-    statement: Select[*tuple[Any, ...]] = select(
-        Product, models.Brand.name.label("brand_name"), FIRST_IMAGE.label("image_url")
-    ).outerjoin(models.Brand, models.Brand.id == Product.brand_id)
+    statement: Select[*tuple[Any, ...]] = (
+        select(Product, models.Brand.name.label("brand_name"), FIRST_IMAGE.label("image_url"))
+        .outerjoin(models.Brand, models.Brand.id == Product.brand_id)
+        .where(FOR_SALE)
+    )
     if query.category_id is not None:
         # Loaded first, because Postgres cannot estimate how many products a recursive subquery
         # matches, and would then walk a whole sort index for a small category.
@@ -156,7 +160,7 @@ async def get_product(session: AsyncSession, product_id: str) -> ProductDetail |
             select(Product, models.Brand.name, Inventory.available)
             .outerjoin(models.Brand, models.Brand.id == Product.brand_id)
             .outerjoin(Inventory, Inventory.product_id == Product.id)
-            .where(Product.id == product_id)
+            .where(Product.id == product_id, FOR_SALE)
         )
     ).one_or_none()
     if row is None:
@@ -185,7 +189,7 @@ async def list_reviews(
     session: AsyncSession, product_id: str, query: ReviewQuery
 ) -> ReviewPage | None:
     """Return None when the product does not exist."""
-    if await session.scalar(select(Product.id).where(Product.id == product_id)) is None:
+    if await session.scalar(select(Product.id).where(Product.id == product_id, FOR_SALE)) is None:
         return None
     statement: Select[*tuple[Any, ...]] = select(models.Review).where(
         models.Review.product_id == product_id
@@ -200,6 +204,7 @@ async def list_reviews(
 
 async def get_category_tree(session: AsyncSession, query: CategoryQuery) -> CategoryTree | None:
     """Return None when the parent category does not exist."""
+    # Without FOR_SALE, because discontinued products have no category.
     counts = (
         select(Product.category_id, func.count().label("products"))
         .group_by(Product.category_id)

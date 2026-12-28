@@ -1,13 +1,14 @@
-"""The background task that returns the stock of expired checkouts."""
+"""The background task that returns the stock of expired checkouts and deletes old keys."""
 
-import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from commerce_api.background import repeating
 from commerce_api.inventory.holds import EXPIRE_BATCH, release_expired
+from commerce_api.orders.idempotency import delete_old_keys
 
 logger = logging.getLogger(__name__)
 
@@ -21,23 +22,10 @@ async def _sweep(begin: Begin) -> None:
             count = await release_expired(session)
         if count:
             logger.info("released expired checkouts", extra={"count": count})
+    async with begin() as session:
+        await delete_old_keys(session)
 
 
-async def _sweep_forever(begin: Begin, interval_seconds: float) -> None:
-    while True:
-        await asyncio.sleep(interval_seconds)
-        try:
-            await _sweep(begin)
-        except Exception:  # Whatever the cause, the next round tries again.
-            logger.exception("could not release expired checkouts")
-
-
-@asynccontextmanager
-async def sweeping(begin: Begin, interval_seconds: float) -> AsyncIterator[None]:
+def sweeping(begin: Begin, interval_seconds: float) -> AbstractAsyncContextManager[None]:
     """Sweep in the background; begin opens a transaction. Every instance of the API can run it."""
-    task = asyncio.create_task(_sweep_forever(begin, interval_seconds))
-    try:
-        yield
-    finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+    return repeating(lambda: _sweep(begin), interval_seconds, "could not sweep the checkouts")

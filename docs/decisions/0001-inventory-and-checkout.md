@@ -1,7 +1,8 @@
 # 0001: Inventory holds and checkout
 
 - Status: accepted
-- Date: 2026-12-26
+- Date: 2026-12-26; amended 2026-12-28 (W3.5):
+  [products with orders](#catalog-loads-and-orders) are never deleted, and an order empties the cart
 - Scope: `commerce-api` (inventory, holds, checkout, orders, outbox)
 
 ## Decision
@@ -84,7 +85,7 @@ stateDiagram-v2
 | to `created` | `POST /checkout/holds`, when the shopper starts checkout | `available - qty`, `reserved + qty` |
 | `created` to `confirmed` | `POST /checkout`, in the order transaction | `reserved - qty` (the units are now sold) |
 | `created` to `expired` | The sweeper, a background job that runs every 15 seconds | `reserved - qty`, `available + qty` |
-| `created` to `released` | The API, when the shopper cancels, or `POST /checkout/holds`, when it replaces the checkout | `reserved - qty`, `available + qty` |
+| `created` to `released` | The API, when the shopper cancels (`POST /checkout/{checkout_id}/cancel`), or `POST /checkout/holds`, when it replaces the checkout | `reserved - qty`, `available + qty` |
 
 - **The TTL is 10 minutes**, a setting. That is enough to enter an address and a card, and short enough
   that abandoned stock returns during the sale. `expires_at` uses the database clock.
@@ -140,8 +141,11 @@ during a call to the payment provider.
 3. **Transaction 2, order.** Check that this request still owns the lease. Confirm the checkout, insert
    the order and its outbox event, mark the payment `capture_due`, store the answer for the key, and
    reduce `reserved`. Commit everything or nothing.
-4. **Capture the payment** in the same request, with a limit of 5 seconds, and mark it `captured`.
-5. **Return 201**, even if the capture failed: the order exists. The body does not mention the capture,
+4. **Take the ordered units out of the cart**, once per order: a mark in Redis with the order ID, set
+   together with the change, makes a replay harmless. A replay also does it if the first request could not.
+   Other items, and units added during the payment, stay.
+5. **Capture the payment** in the same request, with a limit of 5 seconds, and mark it `captured`.
+6. **Return 201**, even if the capture failed: the order exists. The body does not mention the capture,
    so a replay gives the same answer.
 
 Authorizing only reserves money on the card. Because the capture comes after the order commit, a
@@ -196,6 +200,23 @@ not stored, so retrying with the same key makes progress. A body that fails vali
 A process that lost its lease must stop without voiding the payment, because the process that took over
 uses the same authorization.
 
+## Catalog loads and orders
+
+An order must outlive the catalog that it was made from. So `order_items` copies the title, the unit price
+and the quantity, and refers to its hold and its product without a cascade.
+
+- **A load never deletes a product that has an order.** It sets `products.discontinued_at` and clears the
+  brand and the category, whose IDs can change. The product keeps its stock and its adjustments, so the
+  invariant below still holds. A later load that contains the product brings it back.
+- **Shoppers do not see discontinued products**: not in the catalog, the search or the cart, and they
+  cannot be held. A checkout that already holds one can still complete.
+- **Other products are deleted**, and their holds with them. These can only belong to checkouts without an
+  order. If that happens during a payment, the total no longer equals the authorized amount, so the
+  answer is 409 `checkout_not_active` and the authorization is voided.
+- **Before it deletes, a load locks `checkouts`** until its end. It waits for the orders in progress, and
+  meanwhile new checkouts get 503 `checkout_busy` and sign-ins wait. So load a new catalog when the store
+  is quiet.
+
 ## Invariants to test
 
 | Invariant | Enforced by | Test |
@@ -210,8 +231,7 @@ uses the same authorization.
   delta, reason and time. The catalog load records the starting stock of each new product in it, and
   `adjust_stock` records every later change, such as a restock, together with the change itself.
 - So a direct `UPDATE` of `inventory` breaks the invariant, and `make invariants` fails.
-- `sold` is the sum of the order quantities. Until orders exist, it is the sum of the holds of
-  `confirmed` checkouts.
+- `sold` is the sum of the order quantities.
 - `held` is checked twice: `inventory.reserved` must equal the sum of the holds of `created` checkouts.
 - The same concurrent test must **fail** for option 1. Otherwise it does not prove anything.
 

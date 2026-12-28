@@ -24,6 +24,7 @@ LIMIT = 8
 SUGGESTIONS = TypeAdapter(list[Suggestion])
 
 # The categories that the menu shows. The counts include the categories below, as in commerce-api.
+# Discontinued products have no category.
 LISTED_CATEGORIES = text("""
 WITH RECURSIVE counts AS MATERIALIZED (
     SELECT category_id, count(*) AS products FROM products GROUP BY category_id
@@ -49,13 +50,15 @@ WITH popular AS MATERIALIZED (
     SELECT id, title, rating_count
     FROM (
         SELECT id, title, rating_count FROM products
+        WHERE discontinued_at IS NULL
         ORDER BY rating_count DESC, id DESC LIMIT 5000
     ) most_rated
     WHERE title ILIKE :pattern
     LIMIT :limit
 ), every AS MATERIALIZED (
     SELECT id, title, rating_count FROM products
-    WHERE title ILIKE :pattern AND (SELECT count(*) FROM popular) < :limit
+    WHERE title ILIKE :pattern AND discontinued_at IS NULL
+        AND (SELECT count(*) FROM popular) < :limit
 ), titles AS (
     SELECT * FROM popular WHERE (SELECT count(*) FROM popular) >= :limit
     UNION ALL
@@ -86,7 +89,8 @@ USE_INDEXES = select(
 # to thousands of titles, so only the first 100 that the index finds are compared.
 SIMILAR_MATCHES = text("""
 WITH titles AS MATERIALIZED (
-    SELECT id, title, rating_count FROM products WHERE :q <% title LIMIT 100
+    SELECT id, title, rating_count FROM products
+    WHERE :q <% title AND discontinued_at IS NULL LIMIT 100
 )
 (SELECT 'category' AS type, id::text AS id, name AS label, word_similarity(:q, name) AS similarity,
     row_number() OVER (ORDER BY word_similarity(:q, name) DESC, length(path), id) AS place
