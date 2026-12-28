@@ -118,6 +118,9 @@ def test_openapi_describes_every_endpoint() -> None:
         "/auth/sign-in",
         "/auth/sign-out",
         "/auth/me",
+        "/cart",
+        "/cart/items",
+        "/cart/items/{product_id}",
     }
     for path, methods in document["paths"].items():
         for operation in methods.values():

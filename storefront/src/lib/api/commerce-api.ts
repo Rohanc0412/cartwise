@@ -164,6 +164,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cart
+         * @description Return the cart with the current prices and stock.
+         */
+        get: operations["get_cart_cart_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cart/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Item
+         * @description Add a product, or more of a product that is in the cart already.
+         */
+        post: operations["add_item_cart_items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cart/items/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Item
+         * @description Remove an item. It is no error when the item is not in the cart.
+         */
+        delete: operations["remove_item_cart_items__product_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Item
+         * @description Replace the quantity of an item.
+         */
+        patch: operations["update_item_cart_items__product_id__patch"];
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -220,6 +284,89 @@ export interface components {
              * @example 3M
              */
             name: string;
+        };
+        /** Cart */
+        Cart: {
+            /**
+             * Items
+             * @description Items that can be bought, sorted by title
+             */
+            items: components["schemas"]["CartItem"][];
+            /**
+             * Sold Out Items
+             * @description Items that sold out after they were added, sorted by title
+             */
+            sold_out_items: components["schemas"]["CartItem"][];
+            /**
+             * Subtotal
+             * @description Sum of the line totals of items, without sold_out_items
+             * @example 39.98
+             */
+            subtotal: string;
+        };
+        /**
+         * CartChange
+         * @description The result of adding or updating an item.
+         */
+        CartChange: {
+            /**
+             * Product Id
+             * @example B01AGPTD1U
+             */
+            product_id: string;
+            /**
+             * Quantity
+             * @description Now in the cart
+             * @example 4
+             */
+            quantity: number;
+            /**
+             * Message
+             * @description For the shopper, when the quantity was lowered
+             * @example Only 4 are available, so your cart has 4.
+             */
+            message: string | null;
+            cart: components["schemas"]["Cart"];
+        };
+        /**
+         * CartItem
+         * @description An item with the data that the product has now.
+         */
+        CartItem: {
+            /**
+             * Product Id
+             * @example B01AGPTD1U
+             */
+            product_id: string;
+            /**
+             * Title
+             * @example Nitrile Gloves, Box of 100
+             */
+            title: string;
+            /**
+             * Price
+             * @description Of one unit, in US dollars
+             * @example 19.99
+             */
+            price: string;
+            /**
+             * Image Url
+             * @description The first image
+             * @example https://example.com/gloves.jpg
+             */
+            image_url: string | null;
+            /** @description The stock can fall after the product was added, also below the quantity */
+            stock_status: components["schemas"]["StockStatus"];
+            /**
+             * Quantity
+             * @example 2
+             */
+            quantity: number;
+            /**
+             * Line Total
+             * @example 39.98
+             */
+            line_total: string;
         };
         /**
          * CategoryNode
@@ -311,6 +458,10 @@ export interface components {
              */
             service: string;
         };
+        /** ItemUpdate */
+        ItemUpdate: {
+            quantity: components["schemas"]["Quantity"];
+        };
         /**
          * Me
          * @description Who the visitor is.
@@ -318,6 +469,15 @@ export interface components {
         Me: {
             /** @description Null for a guest */
             shopper: components["schemas"]["Shopper"] | null;
+        };
+        /** NewItem */
+        NewItem: {
+            /**
+             * Product Id
+             * @example B01AGPTD1U
+             */
+            product_id: string;
+            quantity: components["schemas"]["Quantity"];
         };
         PriceLimit: number | string;
         /**
@@ -426,6 +586,11 @@ export interface components {
              */
             rating_count: number;
         };
+        /**
+         * @description Lowered to the stock and to the limit per product
+         * @example 2
+         */
+        Quantity: number;
         /**
          * RatingSummary
          * @description Ratings of a product.
@@ -994,6 +1159,285 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_cart_cart_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_item_cart_items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewItem"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartChange"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "product_not_found",
+                     *         "message": "No product has the id 'B000000000'"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "sold_out",
+                     *         "message": "This product is sold out"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "quantity: Input should be greater than or equal to 1"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    remove_item_cart_items__product_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "quantity: Input should be greater than or equal to 1"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_item_cart_items__product_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartChange"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "cart_item_not_found",
+                     *         "message": "This product is not in the cart"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "sold_out",
+                     *         "message": "This product is sold out"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "quantity: Input should be greater than or equal to 1"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Service Unavailable */

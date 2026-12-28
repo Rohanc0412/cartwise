@@ -14,8 +14,8 @@
 
 ## Data flow
 - The storefront calls commerce-api (selling) and search-api (ranking); both read the same Postgres.
-- The browser calls the session endpoints of commerce-api through the storefront (/api/commerce/*), so
-  that their SameSite cookie belongs to the store.
+- The browser calls the session and cart endpoints of commerce-api through the storefront
+  (/api/commerce/*), so that their SameSite cookie belongs to the store.
 - commerce-api owns the schema and migrations; search-api only reads.
 - Orders write an outbox row in the same transaction; a publisher sends it to the orders topic.
 - Views and add-to-cart events go to shopper-events; a consumer keeps recent views in Redis.

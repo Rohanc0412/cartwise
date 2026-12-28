@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     redis_host: str = "127.0.0.1"
     redis_port: int = 6389
     session_secret: SecretStr = Field(SecretStr(DEVELOPMENT_SECRET), min_length=16)
+    # For the cart and the checkout, so that a cart never holds more than the checkout accepts.
+    max_units_per_product: int = Field(5, ge=1)
 
     @model_validator(mode="after")
     def _own_secret_in_production(self) -> Self:

@@ -12,6 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from commerce_api.cart.router import add_cart_hook
+from commerce_api.cart.router import router as cart_router
+from commerce_api.cart.store import CartStore
 from commerce_api.catalog.router import router as catalog_router
 from commerce_api.db import SessionDep, open_sessions
 from commerce_api.errors import ApiError, add_error_handlers, error_doc
@@ -51,15 +54,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.sessions = sessions
             app.state.redis = redis
             app.state.session_store = SessionStore(redis, rotation_hooks)
+            app.state.carts = CartStore(redis)
             yield
 
     app = FastAPI(title=SERVICE_NAME, lifespan=lifespan)
     app.state.rotation_hooks = rotation_hooks
+    add_cart_hook(app)
     # The last one added is the outermost, so answers to crashes get the CORS headers too.
     app.add_middleware(RequestLogMiddleware)
     app.add_middleware(
         CORSMiddleware,
-        # For the catalog. The browser calls /auth through the storefront: see its next.config.ts.
+        # For the catalog. The browser calls /auth and /cart through the storefront: see its
+        # next.config.ts.
         allow_origins=STOREFRONT_ORIGINS,
         allow_methods=["GET"],
         allow_headers=[REQUEST_ID_HEADER],
@@ -68,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     add_error_handlers(app)
     app.include_router(catalog_router)
     app.include_router(sessions_router)
+    app.include_router(cart_router)
 
     @app.get("/health", tags=["health"])
     async def health() -> Health:

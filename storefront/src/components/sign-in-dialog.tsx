@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cartQuery } from "@/lib/cart-queries";
 import { meQuery, sampleShoppersQuery, signIn } from "@/lib/session-queries";
 
 type SignInDialogProps = {
@@ -28,12 +29,14 @@ export function SignInDialog({ open, onOpenChange, currentId, returnFocus }: Sig
   const shoppers = useQuery({ ...sampleShoppersQuery, enabled: open });
   const choice = useMutation({
     mutationFn: async (shopperId: string) => {
-      // An answer that belongs to the old session must not arrive after the sign-in.
+      // An answer that belongs to the old session must not arrive after the sign-in. This cancels
+      // the cart too, because its key is below this one.
       await client.cancelQueries({ queryKey: meQuery.queryKey });
       return signIn(shopperId);
     },
     onSuccess: (me) => {
       client.setQueryData(meQuery.queryKey, me);
+      void client.invalidateQueries({ queryKey: cartQuery.queryKey });
       onOpenChange(false);
     },
     // The shoppers change when the catalog is loaded again.

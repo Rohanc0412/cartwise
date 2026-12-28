@@ -13,6 +13,7 @@ from cartwise_pipelines.ingest.load import load_catalog
 from commerce_api.main import create_app
 from commerce_api.settings import Settings
 from fastapi.testclient import TestClient
+from redis import Redis
 from sqlalchemy import make_url
 from testcontainers.community.postgres import PostgresContainer
 
@@ -68,6 +69,22 @@ def new_database(postgres_url: str) -> NewDatabase:
         )
 
     return new
+
+
+@pytest.fixture(scope="session")
+def redis_address(redis_url: str) -> dict[str, str | int]:
+    """The address of the test Redis, as fields of the settings."""
+    with Redis.from_url(redis_url) as redis:
+        address = redis.connection_pool.connection_kwargs
+    return {"redis_host": address["host"], "redis_port": address["port"]}
+
+
+@pytest.fixture
+def redis(redis_url: str) -> Iterator[Redis]:
+    """An empty Redis."""
+    with Redis.from_url(redis_url, decode_responses=True) as redis:
+        redis.flushdb()
+        yield redis
 
 
 @pytest.fixture(scope="session")
