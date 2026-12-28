@@ -38,7 +38,9 @@ FROM generate_series(6, 1, -1) n;
 
 
 @pytest.fixture(scope="session")
-def shopper_settings(new_database: Callable[[str], Settings], redis_url: str) -> Settings:
+def shopper_settings(
+    new_database: Callable[[str], Settings], redis_address: dict[str, str | int]
+) -> Settings:
     settings = new_database("shoppers")
     url = settings.database_url.set(drivername="postgresql")
 
@@ -48,22 +50,9 @@ def shopper_settings(new_database: Callable[[str], Settings], redis_url: str) ->
         await connection.close()
 
     asyncio.run(load())
-    with Redis.from_url(redis_url) as redis:
-        address = redis.connection_pool.connection_kwargs
     return settings.model_copy(
-        update={
-            "redis_host": address["host"],
-            "redis_port": address["port"],
-            "session_secret": type(settings.session_secret)(SECRET),
-        }
+        update={**redis_address, "session_secret": type(settings.session_secret)(SECRET)}
     )
-
-
-@pytest.fixture
-def redis(redis_url: str) -> Iterator[Redis]:
-    with Redis.from_url(redis_url, decode_responses=True) as redis:
-        redis.flushdb()
-        yield redis
 
 
 @pytest.fixture

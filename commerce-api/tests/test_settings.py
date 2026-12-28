@@ -48,6 +48,21 @@ def test_production_needs_its_own_session_secret(
     assert Settings().session_secret.get_secret_value() == "x" * 32
 
 
+def test_the_limit_per_product_is_5_unless_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # No .env here.
+    monkeypatch.delenv("MAX_UNITS_PER_PRODUCT", raising=False)
+    assert Settings().max_units_per_product == 5
+
+    monkeypatch.setenv("MAX_UNITS_PER_PRODUCT", "3")
+    assert Settings().max_units_per_product == 3
+
+    monkeypatch.setenv("MAX_UNITS_PER_PRODUCT", "0")
+    with pytest.raises(ValidationError, match="max_units_per_product"):
+        Settings()
+
+
 def test_an_empty_session_secret_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "")
 

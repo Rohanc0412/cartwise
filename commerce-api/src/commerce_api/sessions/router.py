@@ -44,7 +44,7 @@ INVALID_REQUEST = error_doc(
 )
 
 
-def _not_stored(response: Response) -> None:
+def not_stored(response: Response) -> None:
     """Keep answers about one visitor out of every cache."""
     response.headers["Cache-Control"] = "no-store"
 
@@ -52,7 +52,7 @@ def _not_stored(response: Response) -> None:
 router = APIRouter(
     prefix="/auth",
     tags=["sessions"],
-    dependencies=[Depends(_not_stored)],
+    dependencies=[Depends(not_stored)],
     responses=REDIS_UNAVAILABLE,
 )
 
@@ -136,6 +136,8 @@ async def sign_in(
         raise ApiError(HTTPStatus.NOT_FOUND, "shopper_not_found", "No sample shopper has this id")
     # Not VisitorDep, so that the answer sets only one cookie.
     visitor = known or await store.create()
+    # Returns the connection to the pool: a hook that needs one must not wait for this request.
+    await session.close()
     try:
         rotated = await store.rotate(visitor, SessionData(shopper=shopper))
     except SessionConflictError as error:

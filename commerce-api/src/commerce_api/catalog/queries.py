@@ -32,6 +32,15 @@ from commerce_api.pagination import Order, Text, Timestamp, fetch_page
 
 LOW_STOCK_BELOW = 5
 
+# For a query that selects from products.
+FIRST_IMAGE = (
+    select(ProductImage.url)
+    .where(ProductImage.product_id == Product.id)
+    .order_by(ProductImage.position)
+    .limit(1)
+    .scalar_subquery()
+)
+
 type Price = Annotated[Decimal, Field(max_digits=10, decimal_places=2)]
 type AverageRating = Annotated[Decimal, Field(max_digits=2, decimal_places=1)]
 
@@ -109,15 +118,8 @@ REVIEW_ORDERS: dict[ReviewSort, Order] = {
 
 
 async def list_products(session: AsyncSession, query: ProductQuery) -> ProductPage:
-    first_image = (
-        select(ProductImage.url)
-        .where(ProductImage.product_id == Product.id)
-        .order_by(ProductImage.position)
-        .limit(1)
-        .scalar_subquery()
-    )
     statement: Select[*tuple[Any, ...]] = select(
-        Product, models.Brand.name.label("brand_name"), first_image.label("image_url")
+        Product, models.Brand.name.label("brand_name"), FIRST_IMAGE.label("image_url")
     ).outerjoin(models.Brand, models.Brand.id == Product.brand_id)
     if query.category_id is not None:
         # Loaded first, because Postgres cannot estimate how many products a recursive subquery
@@ -175,7 +177,7 @@ async def get_product(session: AsyncSession, product_id: str) -> ProductDetail |
         category_path=await _category_path(session, product.category_id),
         images=list(images),
         rating_summary=await _rating_summary(session, product),
-        stock_status=_stock_status(available or 0),
+        stock_status=stock_status(available or 0),
     )
 
 
@@ -284,7 +286,7 @@ def _brand(brand_id: int | None, name: str | None) -> Brand | None:
     return None if brand_id is None or name is None else Brand(id=brand_id, name=name)
 
 
-def _stock_status(available: int) -> StockStatus:
+def stock_status(available: int) -> StockStatus:
     if available <= 0:
         return "sold_out"
     return "low_stock" if available < LOW_STOCK_BELOW else "in_stock"
