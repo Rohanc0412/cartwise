@@ -14,6 +14,8 @@ import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
 import { RatingHistogram } from "@/components/rating-histogram";
 import { RatingStars } from "@/components/rating-stars";
 import { ReviewCard, ReviewCardSkeleton } from "@/components/review-card";
+import { ShopperAvatar } from "@/components/shopper-avatar";
+import { ShopperListSkeleton } from "@/components/shopper-list";
 import { StockStatus } from "@/components/stock-status";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import {
+  AccountPanelDemo,
   DialogDemo,
   ErrorStateDemo,
   FilterChipDemo,
@@ -35,6 +38,7 @@ import {
   RetryingStateDemo,
   SearchComboboxDemo,
   SheetDemo,
+  ShopperListDemo,
   SortSelect,
   ToastDemo,
 } from "./demos";
@@ -66,6 +70,7 @@ const SECTIONS = [
   "Stock status",
   "Quantity",
   "Reviews",
+  "Shoppers",
   "Load more",
   "Skeleton",
   "Toast",
@@ -575,6 +580,40 @@ export default function DesignPage() {
               <ReviewCard key={review.id} review={review} />
             ))}
             <ReviewCardSkeleton />
+          </div>
+        </Section>
+
+        <Section
+          title="Shoppers"
+          note="Whom a visitor can sign in as, and the menu in the header after that. Each row is one button."
+        >
+          <State name="avatars, with initials">
+            <div className="flex items-center gap-3">
+              <ShopperAvatar name="Maya Torres" />
+              <ShopperAvatar name="Owen Clarke" className="size-8 text-xs" />
+            </div>
+          </State>
+          <div className="grid gap-8 sm:grid-cols-2">
+            <State name="list, one signed in">
+              <div className="w-full px-3">
+                <ShopperListDemo />
+              </div>
+            </State>
+            <State name="signing in">
+              <div className="w-full px-3">
+                <ShopperListDemo choosing />
+              </div>
+            </State>
+            <State name="loading">
+              <div className="w-full px-3">
+                <ShopperListSkeleton />
+              </div>
+            </State>
+            <State name="account menu">
+              <div className="w-72 max-w-full rounded-lg border bg-popover p-6 text-popover-foreground shadow-lg">
+                <AccountPanelDemo />
+              </div>
+            </State>
           </div>
         </Section>
 

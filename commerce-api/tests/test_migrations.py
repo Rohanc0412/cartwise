@@ -53,6 +53,11 @@ def test_downgrade_leaves_nothing_behind(config: Config, postgres_url: str) -> N
     assert tables == ["alembic_version"]
 
 
+def test_search_api_can_read_tables_into_memory(config: Config, postgres_url: str) -> None:
+    del config
+    assert execute(postgres_url, "SELECT pg_prewarm('products')") == ["0"]
+
+
 def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> None:
     del config
     definitions = "\n".join(

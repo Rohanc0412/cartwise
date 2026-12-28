@@ -16,8 +16,11 @@ export default defineConfig({
   // Playwright empties the output folder of a project on every run. With one for each, both can run
   // at the same time, and the screenshots in test-results/shots stay.
   projects: [
+    // Runs before the tests. The screenshots do not need it: /design works without the APIs.
+    { name: "apis", testMatch: "apis.setup.ts", outputDir: "test-results/playwright-apis" },
     {
       name: "e2e",
+      dependencies: ["apis"],
       testMatch: "*.spec.ts",
       outputDir: "test-results/playwright-e2e",
       use: { trace: "retain-on-failure" },

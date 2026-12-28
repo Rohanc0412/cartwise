@@ -204,8 +204,9 @@ def load_fake(_models_dir: Path) -> Encode:
 
 @contextmanager
 def running(settings: Settings) -> Iterator[TestClient]:
-    # Without the ranking model, which may be on this machine or not.
-    with TestClient(create_app(settings, load_fake, lambda _: None)) as client:
+    # Without the ranking model, which may be on this machine or not, and without a warm-up search,
+    # which would reach the time limit in the slow databases.
+    with TestClient(create_app(settings, load_fake, lambda _: None, None)) as client:
         yield client
 
 

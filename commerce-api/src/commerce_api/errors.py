@@ -1,5 +1,6 @@
 """The one error format of the API: {"error": {"code", "message"}}."""
 
+import logging
 from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
@@ -8,7 +9,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from starlette.exceptions import HTTPException
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorDetail(BaseModel):
@@ -74,8 +79,17 @@ async def _invalid_request(_request: Request, error: RequestValidationError) -> 
     )
 
 
+async def _redis_unavailable(_request: Request, error: Exception) -> JSONResponse:
+    logger.warning("redis unavailable", extra={"cause": repr(error)})
+    return error_response(
+        HTTPStatus.SERVICE_UNAVAILABLE, "Redis does not answer", code="redis_unavailable"
+    )
+
+
 def add_error_handlers(app: FastAPI) -> None:
     """Crashes are not handled here but in RequestLogMiddleware."""
     app.exception_handler(ApiError)(_api_error)
     app.exception_handler(HTTPException)(_http_error)
     app.exception_handler(RequestValidationError)(_invalid_request)
+    app.exception_handler(RedisConnectionError)(_redis_unavailable)
+    app.exception_handler(RedisTimeoutError)(_redis_unavailable)

@@ -27,7 +27,7 @@ def cheapest_first(_query: str, features: Sequence[Sequence[float]]) -> list[flo
 
 @contextmanager
 def reranking(settings: Settings, ranker: Ranker | None) -> Iterator[TestClient]:
-    with TestClient(create_app(settings, load_fake, lambda _: ranker)) as client:
+    with TestClient(create_app(settings, load_fake, lambda _: ranker, None)) as client:
         yield client
 
 

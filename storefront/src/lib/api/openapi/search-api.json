@@ -187,6 +187,22 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "models_unavailable",
+                    "message": "The models are not loaded"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -264,6 +280,22 @@
               }
             }
           },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "models_unavailable",
+                    "message": "The models are not loaded"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
             "content": {
@@ -286,6 +318,7 @@
     "/health": {
       "get": {
         "summary": "Health",
+        "description": "Tell that the service runs, also while it still starts.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -294,6 +327,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "Ready",
+        "description": "Tell that the models are loaded and a first search has run.",
+        "operationId": "ready_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error": {
+                    "code": "warming_up",
+                    "message": "The service is still starting"
+                  }
                 }
               }
             }
@@ -479,7 +547,7 @@
         },
         "type": "object",
         "title": "Health",
-        "description": "Answer of the health check."
+        "description": "Answer of the health checks."
       },
       "PriceFacet": {
         "properties": {

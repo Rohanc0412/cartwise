@@ -20,6 +20,7 @@ ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 PIPELINE_FIXTURES = Path(__file__).parents[2] / "pipelines" / "tests" / "fixtures"
 
 type Query = Callable[[str], list[asyncpg.Record]]
+type NewDatabase = Callable[[str], Settings]
 
 # The fixture data has almost no helpful votes and random stock. The votes and times repeat, so that
 # sorting has ties.
@@ -41,7 +42,38 @@ def postgres_url(postgres: PostgresContainer) -> str:
 
 
 @pytest.fixture(scope="session")
-def catalog_settings(postgres_url: str, tmp_path_factory: pytest.TempPathFactory) -> Settings:
+def new_database(postgres_url: str) -> NewDatabase:
+    """Create a separate database with the current schema and return the settings for it."""
+    server = make_url(postgres_url)
+
+    async def create(name: str) -> None:
+        url = server.set(drivername="postgresql").render_as_string(hide_password=False)
+        connection = await asyncpg.connect(url)
+        await connection.execute(f'CREATE DATABASE "{name}"')
+        await connection.close()
+
+    def new(name: str) -> Settings:
+        asyncio.run(create(name))
+        config = Config(ALEMBIC_INI)
+        config.attributes["url"] = server.set(database=name)
+        command.upgrade(config, "head")
+        return Settings.model_validate(
+            {
+                "postgres_host": server.host,
+                "postgres_port": server.port,
+                "postgres_user": server.username,
+                "postgres_password": server.password,
+                "postgres_db": name,
+            }
+        )
+
+    return new
+
+
+@pytest.fixture(scope="session")
+def catalog_settings(
+    new_database: NewDatabase, tmp_path_factory: pytest.TempPathFactory
+) -> Settings:
     """Settings for a separate database that holds the fixture products of the pipelines."""
     folder = tmp_path_factory.mktemp("catalog")
     raw = CategoryFiles(folder / "raw", "Fixtures")
@@ -55,13 +87,8 @@ def catalog_settings(postgres_url: str, tmp_path_factory: pytest.TempPathFactory
         ).save(file)
     clean_category(raw, folder / "clean", cap=100, min_reviews=1)
 
-    server = make_url(postgres_url).set(drivername="postgresql")
-    catalog = server.set(database="catalog")
-
-    async def create() -> None:
-        connection = await asyncpg.connect(server.render_as_string(hide_password=False))
-        await connection.execute("CREATE DATABASE catalog")
-        await connection.close()
+    settings = new_database("catalog")
+    catalog = settings.database_url.set(drivername="postgresql")
 
     async def load() -> None:
         connection = await asyncpg.connect(catalog.render_as_string(hide_password=False))
@@ -69,20 +96,8 @@ def catalog_settings(postgres_url: str, tmp_path_factory: pytest.TempPathFactory
         await connection.execute(ADJUST_FIXTURES)
         await connection.close()
 
-    asyncio.run(create())
-    config = Config(ALEMBIC_INI)
-    config.attributes["url"] = catalog.set(drivername="postgresql+asyncpg")
-    command.upgrade(config, "head")
     asyncio.run(load())
-    return Settings.model_validate(
-        {
-            "postgres_host": catalog.host,
-            "postgres_port": catalog.port,
-            "postgres_user": catalog.username,
-            "postgres_password": catalog.password,
-            "postgres_db": catalog.database,
-        }
-    )
+    return settings
 
 
 @pytest.fixture(scope="session")

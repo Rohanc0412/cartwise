@@ -180,6 +180,7 @@ async def open_search(
             transport=httpx2.ASGITransport(app=app), base_url="http://search-api"
         ) as client,
     ):
+        await app.state.warm_up.usable()
         if not cached:
             searcher: Searcher = app.state.searcher
             app.state.searcher = replace(searcher, cache=NeverHit(searcher.cache))

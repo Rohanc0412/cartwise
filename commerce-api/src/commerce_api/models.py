@@ -17,7 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -134,6 +134,19 @@ class Shopper(Base):
     __tablename__ = "shoppers"
 
     id: Mapped[str] = mapped_column(primary_key=True)
+
+
+class SampleShopper(Base):
+    """A shopper that a visitor can sign in as; make sample-shoppers fills the table."""
+
+    __tablename__ = "sample_shoppers"
+
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    shopper_id: Mapped[str] = mapped_column(
+        ForeignKey("shoppers.id", ondelete="CASCADE"), unique=True
+    )
+    display_name: Mapped[str]
+    top_categories: Mapped[list[str]] = mapped_column(ARRAY(Text))
 
 
 class Review(Base):

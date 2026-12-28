@@ -114,6 +114,10 @@ def test_openapi_describes_every_endpoint() -> None:
         "/products/{product_id}",
         "/products/{product_id}/reviews",
         "/categories",
+        "/auth/sample-shoppers",
+        "/auth/sign-in",
+        "/auth/sign-out",
+        "/auth/me",
     }
     for path, methods in document["paths"].items():
         for operation in methods.values():

@@ -11,6 +11,18 @@ x-healthcheck: &healthcheck
 services:
   postgres:
     image: pgvector/pgvector:0.8.7-pg16
+    # Search needs about 770 MB of products and indexes in memory; the default is 128 MB.
+    # Autoprewarm saves which pages are in memory, and reads them again after a restart.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - shared_preload_libraries=pg_prewarm
+      - -c
+      - pg_prewarm.autoprewarm=on
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set it in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}

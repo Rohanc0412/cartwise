@@ -37,6 +37,14 @@ test("browser code gets the two API addresses and no other variable", async () =
   expect(added.sort()).toEqual(["COMMERCE_API_URL", "SEARCH_API_URL"]);
 });
 
+test("the store passes requests for the session on to commerce-api", async () => {
+  vi.stubEnv("COMMERCE_API_URL", undefined);
+
+  expect(await (await loadConfig()).rewrites?.()).toEqual([
+    { source: "/api/commerce/:path*", destination: "http://commerce.test/:path*" },
+  ]);
+});
+
 test("a variable that is already set wins over the file", async () => {
   vi.stubEnv("COMMERCE_API_URL", "http://already.set");
 
