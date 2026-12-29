@@ -1,4 +1,4 @@
-"""Pytest plugin with the Postgres and Redis containers that all tests share.
+"""Pytest plugin with the Postgres, Redis and Redpanda containers that all tests share.
 
 The conftest.py of the repository loads it, so one run of pytest starts each container at most once,
 and only when a test needs it.
@@ -11,15 +11,19 @@ from collections.abc import Callable, Iterator
 
 import asyncpg
 import pytest
+from aiokafka import AIOKafkaConsumer
+from aiokafka.errors import KafkaError
 from redis import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from testcontainers.community.kafka import RedpandaContainer
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
 
 # The versions of docker-compose.yml, which `make test-images` downloads.
 POSTGRES_IMAGE = "pgvector/pgvector:0.8.7-pg16"
 REDIS_IMAGE = "redis:7.4.12-alpine"
+REDPANDA_IMAGE = "redpandadata/redpanda:v26.3.2"
 
 STARTUP_TIMEOUT = 120.0
 # An attempt can hang while Docker sets up the port. A short limit lets the next attempt succeed;
@@ -33,6 +37,7 @@ NOT_READY = (
     asyncpg.CannotConnectNowError,
     RedisConnectionError,
     RedisTimeoutError,
+    KafkaError,
 )
 
 logger = logging.getLogger(__name__)
@@ -116,3 +121,29 @@ def redis_url() -> Iterator[str]:
         wait_until_ready("Redis", ping)
         report_startup("Redis", start)
         yield url
+
+
+@pytest.fixture(scope="session")
+def kafka_servers() -> Iterator[str]:
+    """The address of the Redpanda server of this test run."""
+    start = time.monotonic()
+    container = RedpandaContainer(REDPANDA_IMAGE)
+    try:
+        # Not in a with statement, which allows only 10 seconds.
+        container.start(timeout=STARTUP_TIMEOUT)
+        servers: str = container.get_bootstrap_server()
+
+        async def list_topics() -> None:
+            timeout = int(ATTEMPT_TIMEOUT * 1000)
+            consumer = AIOKafkaConsumer(bootstrap_servers=servers, request_timeout_ms=timeout)
+            try:
+                await consumer.start()
+                await consumer.topics()
+            finally:
+                await consumer.stop()
+
+        wait_until_ready("Redpanda", lambda: asyncio.run(list_topics()))
+        report_startup("Redpanda", start)
+        yield servers
+    finally:
+        container.stop()

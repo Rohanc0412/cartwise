@@ -16,7 +16,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 	test-pipelines test-evals build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
 	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample sample-shoppers \
 	index embeddings-sanity eval-pool eval-judge label eval-agreement eval-search \
-	train-search-ranker gen-client check-client test-e2e ui-shots invariants
+	train-search-ranker gen-client check-client test-e2e ui-shots invariants consume
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -59,10 +59,10 @@ test-python: ## Run all Python tests; ARGS goes to pytest
 test-storefront: ## Run the storefront tests; VITEST_ARGS goes to Vitest
 	$(NPM) test -- $(VITEST_ARGS)
 
-# Compose reads .env.example here, so this works without .env. Testcontainers starts a third image,
-# Ryuk, which removes the containers of a test run that was stopped.
+# Compose reads .env.example here, so this works without .env. Testcontainers also starts Ryuk,
+# which removes the containers of a test run that was stopped.
 test-images: ## Download the images of the test containers before the tests need them
-	docker compose --env-file .env.example pull postgres redis
+	docker compose --env-file .env.example pull postgres redis redpanda
 	docker pull "$$(uv run python -c 'from testcontainers.core.config import testcontainers_config as c; print(c.ryuk_image)')"
 
 test-commerce: ## Run the commerce-api tests; ARGS goes to pytest
@@ -114,6 +114,9 @@ check-client: ## Fail if the API types of the storefront differ from what gen-cl
 
 invariants: ## Check that no unit of stock is lost or sold twice; expired holds need a running API
 	uv run python scripts/invariants.py
+
+consume: ## Print the events of a topic so far, for example: make consume TOPIC=orders
+	uv run python scripts/consume.py $(TOPIC)
 
 infra-up: ## Start the backing services and wait until they are healthy
 	docker compose up -d --wait
