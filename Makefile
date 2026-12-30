@@ -84,7 +84,10 @@ test-e2e: ## Run the browser tests; ARGS goes to Playwright, for example: ARGS=d
 ui-shots: export ROUTE := $(ROUTE)
 ui-shots: export MSYS2_ENV_CONV_EXCL := ROUTE
 ui-shots: export PALETTE := $(PALETTE)
-ui-shots: ## Save screenshots of a route in 3 widths and 2 themes: ROUTE=/design; PALETTE=drill opens search
+ifdef SCENE
+ui-shots: export SCENE := $(SCENE)
+endif
+ui-shots: ## Save screenshots of a route in 3 widths and 2 themes: ROUTE=/design; PALETTE=drill opens search; /cart and /checkout have scenes, SCENE=review takes one
 	$(NPM) run ui-shots
 
 build-storefront: ## Build the storefront for production; needs no running API

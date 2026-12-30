@@ -4,10 +4,14 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Breadcrumb } from "@/components/breadcrumb";
+import { CartLinesSkeleton } from "@/components/cart-lines";
 import { CategoryTile, CategoryTileSkeleton } from "@/components/category-tile";
 import { EmptyState } from "@/components/empty-state";
 import { Field } from "@/components/field";
 import { HighlightedText } from "@/components/highlighted-text";
+import { CountdownRing } from "@/components/hold-countdown";
+import { Notice } from "@/components/notice";
+import { OrderItems } from "@/components/order-items";
 import { PhotoGallery } from "@/components/photo-gallery";
 import { Price } from "@/components/price";
 import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
@@ -27,6 +31,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import {
   AccountPanelDemo,
+  CardCartDemo,
+  CartLinesDemo,
+  CheckoutProgressDemo,
   DialogDemo,
   ErrorStateDemo,
   FilterChipDemo,
@@ -69,10 +76,15 @@ const SECTIONS = [
   "Photo gallery",
   "Stock status",
   "Quantity",
+  "Cart lines",
+  "Checkout progress",
+  "Hold countdown",
+  "Order items",
   "Reviews",
   "Shoppers",
   "Load more",
   "Skeleton",
+  "Notice",
   "Toast",
   "Popover",
   "Sheet",
@@ -163,6 +175,23 @@ const BUTTON_STATES = [
   { name: "focus", "data-show": "focus" },
   { name: "loading", loading: true },
   { name: "disabled", disabled: true },
+];
+
+const ORDER_ITEMS = [
+  {
+    product_id: "oil",
+    title: "Machine Oil, 32 oz Bottle",
+    quantity: 1,
+    unit_price: "108.16",
+    line_total: "108.16",
+  },
+  {
+    product_id: "toolbox",
+    title: "Steel Toolbox with Removable Tray",
+    quantity: 2,
+    unit_price: "17.24",
+    line_total: "34.48",
+  },
 ];
 
 const SPACING = [
@@ -481,13 +510,17 @@ export default function DesignPage() {
 
         <Section
           title="Product card"
-          note="The photo first, then the price. The whole card is one link."
+          note="The photo first, then the price. The whole card is one link; the button on the photo adds one unit to the cart."
         >
           <ul className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6">
             {PRODUCTS.map(({ state, ...card }) => (
               <li key={state} className="flex flex-col gap-3">
                 <p className="text-xs text-muted-foreground">{state}</p>
-                <ProductCard href="#product-card" {...card} />
+                <ProductCard
+                  href="#product-card"
+                  {...card}
+                  action={<CardCartDemo title={card.product.title} />}
+                />
               </li>
             ))}
             <li className="flex flex-col gap-3">
@@ -569,6 +602,51 @@ export default function DesignPage() {
         </Section>
 
         <Section
+          title="Cart lines"
+          note="In the drawer and on the cart page. A lowered quantity is explained at its line; sold-out items are apart and do not count."
+        >
+          <State name="live, one at the limit, one sold out">
+            <CartLinesDemo />
+          </State>
+          <State name="loading">
+            <div className="w-full max-w-xl">
+              <CartLinesSkeleton />
+            </div>
+          </State>
+        </Section>
+
+        <Section title="Checkout progress" note="Finished steps lead back; later ones are only text.">
+          <CheckoutProgressDemo />
+        </Section>
+
+        <Section
+          title="Hold countdown"
+          note="How long the stock is kept for the shopper. It turns to the warning color in the last minute."
+        >
+          <div className="flex flex-wrap gap-8">
+            <State name="normal">
+              <CountdownRing secondsLeft={462} totalSeconds={600} />
+            </State>
+            <State name="last minute">
+              <CountdownRing secondsLeft={41} totalSeconds={600} />
+            </State>
+            <State name="ended">
+              <CountdownRing secondsLeft={0} totalSeconds={600} />
+            </State>
+          </div>
+        </Section>
+
+        <Section title="Order items" note="What is on hold or ordered, at its final price.">
+          <div className="max-w-sm">
+            <OrderItems
+              items={ORDER_ITEMS}
+              total="142.64"
+              images={{ oil: "/design/bottle.svg", toolbox: "/design/toolbox.svg" }}
+            />
+          </div>
+        </Section>
+
+        <Section
           title="Reviews"
           note="Bars in ink, like the stars. Long reviews start folded."
         >
@@ -644,6 +722,31 @@ export default function DesignPage() {
                 <Skeleton className="h-8 w-24" />
               </State>
             </div>
+          </div>
+        </Section>
+
+        <Section
+          title="Notice"
+          note="Something to know before going on, next to what it is about. It stays until it is no longer true."
+        >
+          <div className="flex w-full max-w-xl flex-col gap-4">
+            <Notice title="This store is a demo. Don't enter a real card.">
+              <p>Pay with the test card.</p>
+            </Notice>
+            <Notice
+              variant="warning"
+              title="Sold out, so not part of this order"
+              action={
+                <Button variant="outline" size="sm">
+                  Remove it from your cart
+                </Button>
+              }
+            >
+              <p>Spirit Level, 24 in</p>
+            </Notice>
+            <Notice variant="destructive" title="The payment didn't go through">
+              <p>The card was declined. You are not charged.</p>
+            </Notice>
           </div>
         </Section>
 

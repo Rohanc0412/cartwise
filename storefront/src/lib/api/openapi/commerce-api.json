@@ -1326,6 +1326,88 @@
         }
       }
     },
+    "/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Read Order",
+        "description": "Return an order to the session that placed it, also after a sign-in. Others get 404.",
+        "operationId": "read_order_orders__order_id__get",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "redis_unavailable",
+                    "message": "Redis does not answer"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "order_not_found",
+                    "message": "No order has this id"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "invalid_request",
+                    "message": "order_id: Input should be a UUID"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -1731,6 +1813,13 @@
               "pm_card_visa"
             ]
           },
+          "email": {
+            "$ref": "#/components/schemas/Email",
+            "description": "Stored with the order; no email is sent",
+            "examples": [
+              "maya@example.com"
+            ]
+          },
           "shipping_address": {
             "$ref": "#/components/schemas/ShippingAddress"
           }
@@ -1740,6 +1829,7 @@
         "required": [
           "checkout_id",
           "payment_token",
+          "email",
           "shipping_address"
         ],
         "title": "CheckoutRequest"
@@ -1772,6 +1862,11 @@
           "short_items"
         ],
         "title": "ConflictDetail"
+      },
+      "Email": {
+        "type": "string",
+        "maxLength": 254,
+        "pattern": "^[^\\s@\\x00-\\x1f\\x7f]+@[^\\s@\\x00-\\x1f\\x7f]+\\.[^\\s@.\\x00-\\x1f\\x7f]{2,}$"
       },
       "ErrorDetail": {
         "properties": {
@@ -1932,6 +2027,123 @@
           "quantity"
         ],
         "title": "NewItem"
+      },
+      "OrderDetail": {
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Order Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "placed",
+              "payment_failed"
+            ],
+            "title": "Status",
+            "description": "payment_failed: the payment can never be captured"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderedItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "As they were when ordered; sorted by title"
+          },
+          "total": {
+            "type": "string",
+            "title": "Total",
+            "description": "In US dollars",
+            "examples": [
+              "39.98"
+            ]
+          },
+          "shipping_address": {
+            "$ref": "#/components/schemas/ShippingAddress"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "status",
+          "items",
+          "total",
+          "shipping_address",
+          "created_at"
+        ],
+        "title": "OrderDetail"
+      },
+      "OrderedItem": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "title": "Product Id",
+            "examples": [
+              "B01AGPTD1U"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "examples": [
+              "Nitrile Gloves, Box of 100"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity",
+            "examples": [
+              2
+            ]
+          },
+          "unit_price": {
+            "type": "string",
+            "title": "Unit Price",
+            "description": "In US dollars. The order charges it, also if the price changes before",
+            "examples": [
+              "19.99"
+            ]
+          },
+          "line_total": {
+            "type": "string",
+            "title": "Line Total",
+            "examples": [
+              "39.98"
+            ]
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url",
+            "description": "The first image when ordered; null if there was none, and in older orders",
+            "examples": [
+              "https://example.com/gloves.jpg"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "title",
+          "quantity",
+          "unit_price",
+          "line_total",
+          "image_url"
+        ],
+        "title": "OrderedItem"
       },
       "PlacedOrder": {
         "properties": {

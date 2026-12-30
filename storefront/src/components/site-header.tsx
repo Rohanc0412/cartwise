@@ -1,14 +1,13 @@
-import { ShoppingCartIcon } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { AccountMenu } from "@/components/account-menu";
+import { CartButton } from "@/components/cart-button";
 import { CategoryMenu } from "@/components/category-menu";
 import { HeaderSearch } from "@/components/header-search";
 import { SearchForm } from "@/components/search-form";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getMenuCategories } from "@/lib/catalog";
 import type { CategoryNode } from "@/lib/categories";
@@ -47,18 +46,7 @@ export function SiteHeader() {
             <ThemeToggle />
           </div>
           <AccountMenu />
-          <Button asChild variant="ghost" size="icon" className="relative [&_svg]:size-5">
-            {/* The page and the real count arrive with the cart, in step W3.7. */}
-            <Link href="/cart" prefetch={false} aria-label="Cart, 0 items">
-              <ShoppingCartIcon aria-hidden />
-              <span
-                aria-hidden
-                className="absolute top-1 right-0.5 flex size-4 items-center justify-center rounded-full bg-foreground text-xs leading-none text-background tabular-nums"
-              >
-                0
-              </span>
-            </Link>
-          </Button>
+          <CartButton />
         </div>
       </div>
     </header>

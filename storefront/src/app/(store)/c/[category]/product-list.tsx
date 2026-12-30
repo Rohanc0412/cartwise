@@ -3,6 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { PackageOpenIcon } from "lucide-react";
 
+import { AddToCartButton } from "@/components/add-to-cart-button";
 import { EmptyState } from "@/components/empty-state";
 import { LoadMore } from "@/components/load-more";
 import { ProductCard } from "@/components/product-card";
@@ -42,7 +43,12 @@ export function ProductList({ categoryId, sort, firstPage, total }: ProductListP
       <ProductGrid>
         {products.map((product, index) => (
           <li key={product.id}>
-            <ProductCard product={product} href={`/p/${product.id}`} preload={index < 4} />
+            <ProductCard
+              product={product}
+              href={`/p/${product.id}`}
+              preload={index < 4}
+              action={<AddToCartButton product={product} />}
+            />
           </li>
         ))}
       </ProductGrid>

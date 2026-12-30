@@ -95,6 +95,7 @@ def hold(client: TestClient) -> dict[str, Any]:
     return {
         "checkout_id": response.json()["checkout_id"],
         "payment_token": "card",
+        "email": "maya@example.com",
         "shipping_address": ADDRESS,
     }
 

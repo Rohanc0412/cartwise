@@ -25,7 +25,8 @@ from commerce_api.inventory.sweeper import sweeping
 from commerce_api.logs import REQUEST_ID_HEADER, RequestLogMiddleware, configure_logging
 from commerce_api.orders.outbox import publishing
 from commerce_api.orders.retry import retrying
-from commerce_api.orders.router import router as orders_router
+from commerce_api.orders.router import orders_router
+from commerce_api.orders.router import router as order_checkout_router
 from commerce_api.payments.provider import open_payments
 from commerce_api.redis_client import open_redis
 from commerce_api.sessions.router import router as sessions_router
@@ -88,8 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestLogMiddleware)
     app.add_middleware(
         CORSMiddleware,
-        # For the catalog. The browser calls /auth, /cart and /checkout through the storefront:
-        # see its next.config.ts.
+        # For the catalog. The browser calls /auth, /cart, /checkout and /orders through the
+        # storefront: see its next.config.ts.
         allow_origins=STOREFRONT_ORIGINS,
         allow_methods=["GET"],
         allow_headers=[REQUEST_ID_HEADER],
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions_router)
     app.include_router(cart_router)
     app.include_router(checkout_router)
+    app.include_router(order_checkout_router)
     app.include_router(orders_router)
 
     @app.get("/health", tags=["health"])

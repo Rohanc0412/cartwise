@@ -5,6 +5,9 @@
 import { type ComponentProps, useState } from "react";
 
 import { AccountPanel } from "@/components/account-menu";
+import { CardCartButton } from "@/components/add-to-cart-button";
+import { CartLine, CartLines } from "@/components/cart-lines";
+import { CheckoutProgress, type Step } from "@/components/checkout-progress";
 import { ErrorState } from "@/components/error-state";
 import { FilterChip } from "@/components/filter-chip";
 import { LoadMore } from "@/components/load-more";
@@ -47,6 +50,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { toast } from "@/components/ui/toast";
+import { applyEdits, type Cart, productOf } from "@/lib/cart";
 import type { Shopper } from "@/lib/session-queries";
 
 const SORTS = {
@@ -273,6 +277,71 @@ export function QuantityDemo({ disabled }: { disabled?: boolean }) {
   return (
     <QuantityStepper value={quantity} onValueChange={setQuantity} max={5} disabled={disabled} />
   );
+}
+
+export function CardCartDemo({ title }: { title: string }) {
+  return <CardCartButton title={title} onClick={() => toast.success("Added to cart", { description: title })} />;
+}
+
+const line = { stock_status: "in_stock", quantity: 1 } as const;
+const CART: Cart = {
+  items: [
+    {
+      ...line,
+      product_id: "oil",
+      title: "Machine Oil, 32 oz Bottle",
+      price: "108.16",
+      image_url: "/design/bottle.svg",
+      line_total: "108.16",
+    },
+    {
+      ...line,
+      product_id: "toolbox",
+      title: "Steel Toolbox with Removable Tray and Two Locking Latches, Rust Resistant, for Workshop",
+      price: "17.24",
+      image_url: "/design/toolbox.svg",
+      quantity: 5,
+      line_total: "86.20",
+    },
+  ],
+  sold_out_items: [
+    {
+      ...line,
+      product_id: "level",
+      title: "Spirit Level, 24 in, with Shockproof End Caps",
+      price: "10.59",
+      image_url: "/design/level.svg",
+      line_total: "10.59",
+      stock_status: "sold_out",
+    },
+  ],
+  subtotal: "194.36",
+};
+
+export function CartLinesDemo() {
+  const [cart, setCart] = useState(CART);
+  return (
+    <div className="w-full max-w-xl">
+      <CartLines cart={cart}>
+        {(item) => (
+          <CartLine
+            key={item.product_id}
+            item={item}
+            message={item.quantity >= 5 ? "You can have at most 5 of one product." : undefined}
+            onQuantity={(quantity) =>
+              setCart(applyEdits(cart, [{ kind: "update", product: productOf(item), quantity }]))
+            }
+            onRemove={() => setCart(CART)}
+          />
+        )}
+      </CartLines>
+    </div>
+  );
+}
+
+export function CheckoutProgressDemo() {
+  const [step, setStep] = useState<Step>("review");
+  return <CheckoutProgress current={step} onStep={setStep} />;
 }
 
 export function PopoverDemo() {

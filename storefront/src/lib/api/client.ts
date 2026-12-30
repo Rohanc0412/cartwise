@@ -20,6 +20,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     options?: ErrorOptions,
+    /** The whole error of the API; some have more fields, such as short_items. */
+    readonly detail?: ErrorResponse["error"],
   ) {
     super(message, options);
   }
@@ -74,7 +76,8 @@ export async function unwrap<T>(
     const { data, error, response } = await request;
     if (response.ok) return data as T;
     if (isErrorResponse(error)) {
-      throw new ApiError(response.status, error.error.code, error.error.message);
+      const { code, message } = error.error;
+      throw new ApiError(response.status, code, message, undefined, error.error);
     }
     const message = `The API answered with status ${response.status}`;
     throw new ApiError(response.status, "unknown_error", message);

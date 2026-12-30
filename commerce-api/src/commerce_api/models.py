@@ -332,6 +332,8 @@ class Order(Base):
     status: Mapped[str]
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     shipping_address: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Orders from before migration 0011 have none.
+    email: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -346,6 +348,8 @@ class OrderItem(Base):
     hold_id: Mapped[int] = mapped_column(ForeignKey("holds.id"), unique=True)
     product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), index=True)
     title: Mapped[str]
+    # The first image. None if the product had none, and in orders from before migration 0011.
+    image_url: Mapped[str | None]
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     quantity: Mapped[int]
 

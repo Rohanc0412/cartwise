@@ -130,8 +130,8 @@ until the TTL ends.
 
 ## Checkout
 
-The request carries the checkout ID, a payment token and the address. No database transaction is open
-during a call to the payment provider.
+The request carries the checkout ID, a payment token, the address and an email address. No database
+transaction is open during a call to the payment provider.
 
 1. **Transaction 1, claim.** Check that the checkout belongs to this session; if not, answer 404. Insert
    the idempotency key as `in_progress` with a 60-second lease. Check that the checkout is active,
@@ -202,8 +202,8 @@ uses the same authorization.
 
 ## Catalog loads and orders
 
-An order must outlive the catalog that it was made from. So `order_items` copies the title, the unit price
-and the quantity, and refers to its hold and its product without a cascade.
+An order must outlive the catalog that it was made from. So `order_items` copies the title, the URL of the
+first image, the unit price and the quantity, and refers to its hold and its product without a cascade.
 
 - **A load never deletes a product that has an order.** It sets `products.discontinued_at` and clears the
   brand and the category, whose IDs can change. The product keeps its stock and its adjustments, so the

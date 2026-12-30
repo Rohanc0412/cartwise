@@ -5,6 +5,9 @@ import { cn } from "@/lib/utils";
 // The API sends every price in US dollars.
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
+/** For a price inside a text, such as "Pay $19.99". Everywhere else, use Price. */
+export const formatPrice = (amount: string) => dollars.format(Number(amount));
+
 const priceVariants = cva(
   "inline-flex flex-wrap items-baseline gap-x-2 font-display leading-none font-semibold tabular-nums",
   {
