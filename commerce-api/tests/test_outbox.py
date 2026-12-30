@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import timedelta
 from typing import Any
 
-import asyncpg
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from commerce_api.db import open_sessions
@@ -16,6 +15,7 @@ from commerce_api.main import create_app
 from commerce_api.orders import outbox
 from commerce_api.orders.outbox import BATCH, TOPIC, Publisher, next_delay, publishing
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from redis import Redis
@@ -49,7 +49,7 @@ type Sessions = async_sessionmaker[AsyncSession]
 
 async def _execute(settings: Settings, statement: str) -> list[tuple[Any, ...]]:
     url = settings.database_url.set(drivername="postgresql")
-    connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+    connection = await connect_postgres(url.render_as_string(hide_password=False))
     try:
         if statement.startswith("SELECT") or "RETURNING" in statement:
             return [tuple(row) for row in await connection.fetch(statement)]

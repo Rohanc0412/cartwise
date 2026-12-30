@@ -3,9 +3,9 @@
 import asyncio
 from typing import Any
 
-import asyncpg
 import pytest
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event
@@ -15,7 +15,7 @@ def explain(settings: Settings, statement: str, parameters: tuple[Any, ...]) -> 
     url = settings.database_url.set(drivername="postgresql")
 
     async def run() -> str:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         try:
             # Reading the few fixture rows whole would be cheaper than any index.
             await connection.execute("SET enable_seqscan = off")

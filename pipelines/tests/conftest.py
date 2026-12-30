@@ -5,9 +5,9 @@ from pathlib import Path
 
 import asyncpg
 import pytest
-from alembic import command
 from alembic.config import Config
 from cartwise_pipelines.ingest.files import CategoryFiles, SourceVersion
+from container_fixtures import connect_postgres, migrate
 from testcontainers.community.postgres import PostgresContainer
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -36,7 +36,7 @@ def template_database(postgres: PostgresContainer) -> str:
     name = "catalog_template"
 
     async def create() -> None:
-        connection = await asyncpg.connect(postgres.get_connection_url(driver=None))
+        connection = await connect_postgres(postgres.get_connection_url(driver=None))
         await connection.execute(f"CREATE DATABASE {name}")
         await connection.close()
 
@@ -44,7 +44,7 @@ def template_database(postgres: PostgresContainer) -> str:
     server = postgres.get_connection_url(driver="asyncpg").rsplit("/", 1)[0]
     config = Config(ALEMBIC_INI)
     config.attributes["url"] = f"{server}/{name}"
-    command.upgrade(config, "head")
+    migrate(config)
     return name
 
 
@@ -54,9 +54,9 @@ async def database(
 ) -> AsyncIterator[asyncpg.Connection]:
     """A connection to a new database with empty tables."""
     server = postgres.get_connection_url(driver=None).rsplit("/", 1)[0]
-    admin = await asyncpg.connect(f"{server}/postgres")
+    admin = await connect_postgres(f"{server}/postgres")
     await admin.execute(f"CREATE DATABASE catalog_copy TEMPLATE {template_database}")
-    connection = await asyncpg.connect(f"{server}/catalog_copy")
+    connection = await connect_postgres(f"{server}/catalog_copy")
     try:
         yield connection
     finally:

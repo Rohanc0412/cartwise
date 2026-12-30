@@ -17,6 +17,7 @@ from commerce_api.payments.provider import PaymentError, PaymentRefusedError
 from commerce_api.payments.simulated import SimulatedProvider
 from commerce_api.sessions.cookie import COOKIE_NAME
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
@@ -95,7 +96,7 @@ def _run(settings: Settings, use: Callable[[asyncpg.Connection], Any]) -> Any:  
     url = settings.database_url.set(drivername="postgresql")
 
     async def run() -> Any:  # noqa: ANN401
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         try:
             return await use(connection)
         finally:

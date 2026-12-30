@@ -7,15 +7,19 @@ and only when a test needs it.
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 
 import asyncpg
 import pytest
 from aiokafka import AIOKafkaConsumer
 from aiokafka.errors import KafkaError
+from alembic import command
+from alembic.config import Config
 from redis import Redis
+from redis.asyncio import Redis as AsyncRedis
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import DBAPIError
 from testcontainers.community.kafka import RedpandaContainer
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
@@ -40,8 +44,15 @@ NOT_READY = (
     KafkaError,
 )
 
+# The seconds before the second and the third attempt to open a connection.
+RETRY_DELAYS = (0.5, 1.0)
+# "The specified network name is no longer available": Windows reports some resets like this, and
+# Python has no exception class of its own for it.
+WINERROR_NETNAME_DELETED = 64
+
 logger = logging.getLogger(__name__)
 startups: list[str] = []
+retries: list[str] = []
 
 
 def wait_until_ready(
@@ -69,6 +80,101 @@ def wait_until_ready(
             return
 
 
+def is_lost_connection(error: BaseException | None) -> bool:
+    """Whether the network reset or refused a connection, as Docker sometimes does on Windows."""
+    if isinstance(error, RedisConnectionError):
+        # Also the class of a wrong password; the cause is the error of the socket, if there is one.
+        error = error.__cause__
+    elif isinstance(error, DBAPIError) and error.orig:
+        # SQLAlchemy wraps its own copy of the error, whose cause is the one of asyncpg.
+        error = error.orig.__cause__
+    return (
+        isinstance(
+            error,
+            # asyncpg raises the last one when the connection closes while it signs in.
+            ConnectionResetError | ConnectionRefusedError | asyncpg.ConnectionDoesNotExistError,
+        )
+        or getattr(error, "winerror", None) == WINERROR_NETNAME_DELETED
+    )
+
+
+def delay_before_retry(name: str, attempt: int, error: Exception) -> float | None:
+    """Log the retry and return the seconds to wait, or None if the error is final."""
+    if attempt > len(RETRY_DELAYS) or not is_lost_connection(error):
+        return None
+    delay = RETRY_DELAYS[attempt - 1]
+    message = f"{name}: connection attempt {attempt} failed, next in {delay:g} s: {error!r}"
+    if error.__cause__:  # The error of redis-py does not show the one of the socket.
+        message += f" from {error.__cause__!r}"
+    logger.warning(message)
+    retries.append(message)
+    return delay
+
+
+async def retry_connection[T](name: str, connect: Callable[[], Awaitable[T]]) -> T:
+    """Call connect again if the connection was lost. It must only connect, never run a query."""
+    attempt = 1
+    while True:
+        try:
+            return await connect()
+        except Exception as error:
+            delay = delay_before_retry(name, attempt, error)
+            if delay is None:
+                raise
+        await asyncio.sleep(delay)
+        attempt += 1
+
+
+def retry_connection_sync[T](name: str, connect: Callable[[], T]) -> T:
+    """Do the same as retry_connection for code without asyncio."""
+    attempt = 1
+    while True:
+        try:
+            return connect()
+        except Exception as error:
+            delay = delay_before_retry(name, attempt, error)
+            if delay is None:
+                raise
+        time.sleep(delay)
+        attempt += 1
+
+
+async def connect_postgres(url: str, *, timeout: float = 60) -> asyncpg.Connection:
+    """Open a connection to Postgres; the caller closes it."""
+    return await retry_connection("Postgres", lambda: asyncpg.connect(url, timeout=timeout))
+
+
+def connect_redis(url: str, *, decode_responses: bool = False) -> Redis:
+    """Return a client of the test Redis whose pool holds an open connection."""
+    client = Redis.from_url(url, decode_responses=decode_responses)
+    pool = client.connection_pool
+    # The client itself would connect with its first command, which must not be retried.
+    retry_connection_sync("Redis", lambda: pool.release(pool.get_connection()))
+    return client
+
+
+async def connect_async_redis(
+    url: str, *, decode_responses: bool = False, connections: int = 1
+) -> AsyncRedis:
+    """Do the same as connect_redis for asyncio, with a connection for each simultaneous command."""
+    client = AsyncRedis.from_url(url, decode_responses=decode_responses)
+    pool = client.connection_pool
+    opened = [await retry_connection("Redis", pool.get_connection) for _ in range(connections)]
+    for connection in opened:
+        await pool.release(connection)
+    return client
+
+
+def migrate(config: Config) -> None:
+    """Bring a test database up to date.
+
+    Unlike the functions above, this repeats more than the connection. That is safe only for an
+    upgrade: each migration commits together with its revision, so Alembic skips the finished ones,
+    and 0005, which cannot run in a transaction, first removes what a failed run left.
+    """
+    retry_connection_sync("Migrations", lambda: command.upgrade(config, "head"))
+
+
 def report_startup(name: str, start: float) -> None:
     message = f"{name} was ready after {time.monotonic() - start:.1f} s"
     logger.info(message)
@@ -76,10 +182,10 @@ def report_startup(name: str, start: float) -> None:
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    """Show the startup times in every run; pytest shows logs only for failed tests."""
-    if startups:
+    """Show startup times and retries in every run; pytest shows logs only for failed tests."""
+    if startups or retries:
         terminalreporter.section("test containers")
-        for message in startups:
+        for message in startups + retries:
             terminalreporter.line(message)
 
 

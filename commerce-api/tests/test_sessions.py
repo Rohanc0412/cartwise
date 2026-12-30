@@ -5,7 +5,6 @@ import socket
 from collections.abc import Callable, Iterator
 from http.cookies import Morsel, SimpleCookie
 
-import asyncpg
 import pytest
 from commerce_api.main import create_app
 from commerce_api.sessions.cookie import COOKIE_NAME, sign
@@ -18,11 +17,11 @@ from commerce_api.sessions.store import (
     hash_session_id,
 )
 from commerce_api.settings import Settings
+from container_fixtures import connect_async_redis, connect_postgres
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from redis import Redis
-from redis.asyncio import Redis as AsyncRedis
 
 SECRET = "a-secret-of-the-tests-with-32-characters"  # noqa: S105
 
@@ -45,7 +44,7 @@ def shopper_settings(
     url = settings.database_url.set(drivername="postgresql")
 
     async def load() -> None:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         await connection.execute(SHOPPERS)
         await connection.close()
 
@@ -325,7 +324,8 @@ async def test_only_one_of_two_simultaneous_sign_ins_rotates_a_session(
     async def on_session_rotated(old_id: str, new_id: str) -> None:
         calls.append((old_id, new_id))
 
-    async with AsyncRedis.from_url(redis_url, decode_responses=True) as client:
+    clients = connect_async_redis(redis_url, decode_responses=True, connections=2)
+    async with await clients as client:
         store = SessionStore(client, [on_session_rotated])
         session = await store.create()
         results = await asyncio.gather(

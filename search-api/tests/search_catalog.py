@@ -23,6 +23,7 @@ from cartwise_pipelines.ingest.tables import (
     write_lines,
 )
 from cartwise_shared.embeddings import EMBEDDING
+from container_fixtures import connect_postgres
 from fastapi.testclient import TestClient
 from search_api.main import create_app
 from search_api.search.semantic import Encode
@@ -163,7 +164,7 @@ async def load(settings: Settings, folder: Path) -> None:
 async def connect(settings: Settings) -> asyncpg.Connection:
     """Open a connection that can write, unlike those of search-api."""
     url = settings.database_url.set(drivername="postgresql")
-    return await asyncpg.connect(url.render_as_string(hide_password=False))
+    return await connect_postgres(url.render_as_string(hide_password=False))
 
 
 async def embed(settings: Settings) -> None:

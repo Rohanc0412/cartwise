@@ -7,12 +7,10 @@ import socket
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
-import asyncpg
 import pytest
-from alembic import command
 from alembic.config import Config
+from container_fixtures import connect_postgres, connect_redis, migrate
 from fastapi.testclient import TestClient
-from redis import Redis
 from search_api.db import open_sessions
 from search_api.logs import JsonFormatter
 from search_api.settings import Settings
@@ -32,7 +30,7 @@ def create_database(postgres: PostgresContainer, redis_url: str) -> CreateDataba
 
     def create(name: str, folder: Path) -> Settings:
         async def execute() -> None:
-            connection = await asyncpg.connect(server.render_as_string(hide_password=False))
+            connection = await connect_postgres(server.render_as_string(hide_password=False))
             await connection.execute(f"CREATE DATABASE {name}")
             await connection.close()
 
@@ -50,7 +48,7 @@ def create_database(postgres: PostgresContainer, redis_url: str) -> CreateDataba
         )
         config = Config(ALEMBIC_INI)
         config.attributes["url"] = settings.database_url
-        command.upgrade(config, "head")
+        migrate(config)
         asyncio.run(load(settings, folder))
         return settings
 
@@ -60,7 +58,7 @@ def create_database(postgres: PostgresContainer, redis_url: str) -> CreateDataba
 @pytest.fixture(autouse=True)
 def empty_cache(redis_url: str) -> None:
     """The databases of the tests share one Redis, so an answer of one could reach another."""
-    with Redis.from_url(redis_url) as redis:
+    with connect_redis(redis_url) as redis:
         redis.flushall()
 
 

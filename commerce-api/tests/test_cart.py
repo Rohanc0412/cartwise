@@ -4,18 +4,17 @@ import asyncio
 from collections.abc import Callable, Iterator
 from typing import Any
 
-import asyncpg
 import pytest
 from commerce_api.cart.store import CART_TTL_SECONDS, CartStore
 from commerce_api.main import create_app
 from commerce_api.sessions.cookie import COOKIE_NAME
 from commerce_api.sessions.store import add_rotation_hook, hash_session_id
 from commerce_api.settings import Settings
+from container_fixtures import connect_async_redis, connect_postgres
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from redis import Redis
-from redis.asyncio import Redis as AsyncRedis
 
 PRODUCTS = """
 INSERT INTO products
@@ -57,7 +56,7 @@ def _execute(settings: Settings, statements: str) -> None:
     url = settings.database_url.set(drivername="postgresql")
 
     async def run() -> None:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         try:
             await connection.execute(statements)
         finally:
@@ -216,7 +215,8 @@ def test_the_cap_comes_from_the_settings(cart_settings: Settings, redis: Redis, 
 
 
 async def test_simultaneous_adds_do_not_get_lost(redis: Redis, redis_url: str) -> None:  # noqa: ARG001
-    async with AsyncRedis.from_url(redis_url, decode_responses=True) as client:
+    clients = connect_async_redis(redis_url, decode_responses=True, connections=9)
+    async with await clients as client:
         store = CartStore(client)
         await asyncio.gather(*(store.add("visitor", "GLOVES", 1, limit=8) for _ in range(9)))
         assert await store.read("visitor") == {"GLOVES": 8}
@@ -406,7 +406,7 @@ async def test_a_write_that_arrives_during_the_sign_in_is_not_lost(
     redis: Redis,  # noqa: ARG001
     redis_url: str,
 ) -> None:
-    async with AsyncRedis.from_url(redis_url, decode_responses=True) as client:
+    async with await connect_async_redis(redis_url, decode_responses=True) as client:
         store = CartStore(client)
         await store.add("guest", "GLOVES", 1, limit=5)
         await store.merge("guest", "shopper", {"GLOVES": 5}, default_limit=5)

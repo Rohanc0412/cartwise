@@ -7,13 +7,13 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from uuid import UUID
 
-import asyncpg
 import pytest
 from commerce_api.inventory.holds import confirm
 from commerce_api.main import create_app
 from commerce_api.sessions.cookie import COOKIE_NAME
 from commerce_api.sessions.store import add_rotation_hook, hash_session_id
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
@@ -47,7 +47,7 @@ def _run(settings: Settings, statement: str) -> list[tuple[Any, ...]]:
     url = settings.database_url.set(drivername="postgresql")
 
     async def run() -> list[tuple[Any, ...]]:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         try:
             if statement.lstrip().startswith("SELECT"):
                 return [tuple(row) for row in await connection.fetch(statement)]
@@ -337,7 +337,7 @@ def test_a_long_wait_for_a_product_is_answered_with_503(
     url = checkout_settings.database_url.set(drivername="postgresql")
 
     async def start_while_locked() -> Response:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         try:
             async with connection.transaction():
                 await connection.execute("SELECT FROM inventory FOR UPDATE")

@@ -3,12 +3,12 @@
 import asyncio
 from collections.abc import Callable, Iterator
 
-import asyncpg
 import pytest
 from commerce_api.db import open_sessions
 from commerce_api.inventory.holds import OutOfStockError, ShortItem, reserve
 from commerce_api.main import create_app
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from fastapi.testclient import TestClient
 from redis import Redis
 
@@ -37,7 +37,7 @@ def execute(settings: Settings, statement: str) -> None:
     url = settings.database_url.set(drivername="postgresql")
 
     async def run() -> None:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         await connection.execute(statement)
         await connection.close()
 
