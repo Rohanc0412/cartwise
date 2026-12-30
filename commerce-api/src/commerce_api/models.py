@@ -167,6 +167,7 @@ class Review(Base):
     __table_args__ = (
         CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),
         Index(None, "product_id", "timestamp"),
+        Index(None, "product_id", "rating"),  # For the star counts, without reading the reviews.
         Index(None, "shopper_id", "timestamp"),
     )
 
