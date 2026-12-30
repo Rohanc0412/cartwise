@@ -65,6 +65,8 @@ def new_database(postgres_url: str) -> NewDatabase:
                 "postgres_user": server.username,
                 "postgres_password": server.password,
                 "postgres_db": name,
+                # Else the orders of the tests would reach the local Redpanda.
+                "outbox_publish_seconds": 3600,
             }
         )
 

@@ -57,6 +57,10 @@ strict = true
 plugins = ["pydantic.mypy"]  # Knows that BaseSettings reads its fields from the environment.
 python_version = "3.12"
 
+[[tool.mypy.overrides]]
+module = "aiokafka.*"  # Has no type information.
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["commerce-api/tests", "search-api/tests", "pipelines/tests", "scripts/tests", "evals/tests"]
 # The root, so that tests can import evals.search.

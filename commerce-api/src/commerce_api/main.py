@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from http import HTTPStatus
 from typing import Literal
 
@@ -22,6 +23,7 @@ from commerce_api.inventory.router import add_checkout_hook
 from commerce_api.inventory.router import router as checkout_router
 from commerce_api.inventory.sweeper import sweeping
 from commerce_api.logs import REQUEST_ID_HEADER, RequestLogMiddleware, configure_logging
+from commerce_api.orders.outbox import publishing
 from commerce_api.orders.retry import retrying
 from commerce_api.orders.router import router as orders_router
 from commerce_api.payments.provider import open_payments
@@ -63,6 +65,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             open_payments(current) as payments,
             sweeping(sessions.begin, current.hold_sweep_seconds),
             retrying(sessions, payments, current.payment_retry_seconds),
+            publishing(
+                sessions,
+                current.kafka_bootstrap_servers,
+                current.outbox_publish_seconds,
+                timedelta(days=current.outbox_retention_days),
+            ),
         ):
             app.state.settings = current
             app.state.sessions = sessions

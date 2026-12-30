@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     stripe_secret_key: SecretStr = SecretStr("")
     payment_retry_seconds: float = Field(30, gt=0)
 
+    kafka_bootstrap_servers: str = Field("127.0.0.1:19192", min_length=1)
+    outbox_publish_seconds: float = Field(1, gt=0)
+    outbox_retention_days: int = Field(7, ge=1)
+
     @model_validator(mode="after")
     def _only_the_test_mode_of_stripe(self) -> Self:
         key = self.stripe_secret_key.get_secret_value()
