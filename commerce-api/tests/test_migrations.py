@@ -77,7 +77,8 @@ def test_later_steps_have_their_indexes(config: Config, postgres_url: str) -> No
     )
 
     for index in (
-        "reviews USING btree (product_id, ",
+        'reviews USING btree (product_id, "timestamp")',
+        "reviews USING btree (product_id, rating)",
         'reviews USING btree (shopper_id, "timestamp")',
         "products USING btree (category_id)",
         "products USING btree (brand_id)",
