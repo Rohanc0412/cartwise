@@ -18,6 +18,7 @@ from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from commerce_api.cart.store import CartStore
+from commerce_api.catalog.queries import FIRST_IMAGE
 from commerce_api.errors import ApiError
 from commerce_api.inventory.holds import ACTIVE, LIMIT_WAITING, confirm, owned_by, release
 from commerce_api.models import (
@@ -234,7 +235,14 @@ async def _store_order(
     if not await confirm(session, checkout_id, visitor.id):
         raise _NotActiveError
     rows = await session.execute(
-        select(Hold.id, Hold.product_id, Product.title, Hold.unit_price, Hold.quantity)
+        select(
+            Hold.id,
+            Hold.product_id,
+            Product.title,
+            FIRST_IMAGE.label("image_url"),
+            Hold.unit_price,
+            Hold.quantity,
+        )
         .join(Product, Product.id == Hold.product_id)
         .where(Hold.checkout_id == checkout_id)
         .order_by(Product.title, Product.id)
@@ -258,6 +266,7 @@ async def _store_order(
             status="placed",
             total=total,
             shipping_address=request.shipping_address.model_dump(mode="json"),
+            email=request.email,
         )
         .returning(Order.created_at)
     )
@@ -269,6 +278,7 @@ async def _store_order(
                 "hold_id": hold.id,
                 "product_id": hold.product_id,
                 "title": hold.title,
+                "image_url": hold.image_url,
                 "unit_price": hold.unit_price,
                 "quantity": hold.quantity,
             }
@@ -294,7 +304,7 @@ async def _store_order(
             "created_at": created_at,
         }
     ).model_dump(mode="json")
-    # Without the address: the consumers of the events do not need it.
+    # Without the address and the email: the consumers of the events do not need it.
     await session.execute(
         insert(OutboxEvent).values(
             event_id=uuid4(), type="order.placed", payload={**order, "shopper_id": shopper_id}

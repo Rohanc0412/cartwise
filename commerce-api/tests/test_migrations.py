@@ -143,6 +143,28 @@ def test_existing_stock_gets_its_adjustments(config: Config, postgres_url: str) 
     assert execute(postgres_url, adjustments) == ["P1 12 initial load"]
 
 
+def test_existing_orders_have_no_email_and_no_photos(config: Config, postgres_url: str) -> None:
+    command.downgrade(config, "0010")
+    execute(
+        postgres_url,
+        PRODUCT,
+        "INSERT INTO product_images VALUES ('P1', 0, 'https://example.test/pad.jpg')",
+        """INSERT INTO checkouts (id, session_hash, status, expires_at)
+            VALUES (gen_random_uuid(), '', 'confirmed', now())""",
+        """INSERT INTO holds (checkout_id, product_id, quantity, unit_price)
+            SELECT id, 'P1', 1, 9.99 FROM checkouts""",
+        """INSERT INTO orders (id, checkout_id, session_hash, status, total, shipping_address)
+            SELECT id, id, '', 'placed', 9.99, '{}' FROM checkouts""",
+        """INSERT INTO order_items (order_id, hold_id, product_id, title, unit_price, quantity)
+            SELECT checkout_id, id, product_id, 'Pad', unit_price, quantity FROM holds""",
+    )
+
+    command.upgrade(config, "head")
+
+    assert execute(postgres_url, "SELECT email IS NULL FROM orders") == ["True"]
+    assert execute(postgres_url, "SELECT image_url IS NULL FROM order_items") == ["True"]
+
+
 SEARCH_VECTOR = "SELECT search_vector FROM products"
 
 

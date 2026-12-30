@@ -1,4 +1,4 @@
-"""The endpoints that finish a checkout: with an order, or without."""
+"""The endpoints that finish a checkout, with an order or without, and that read an order."""
 
 from http import HTTPStatus
 from typing import Annotated
@@ -10,9 +10,10 @@ from commerce_api.cart.router import CartsDep
 from commerce_api.db import SessionDep
 from commerce_api.errors import ApiError, ErrorResponse, error_doc
 from commerce_api.inventory.router import busy_when_locked
-from commerce_api.orders.schemas import CheckoutRequest, PlacedOrder
+from commerce_api.orders.queries import get_order
+from commerce_api.orders.schemas import CheckoutRequest, OrderDetail, PlacedOrder
 from commerce_api.orders.service import cancel_checkout, place_order
-from commerce_api.sessions.router import REDIS_UNAVAILABLE, VisitorDep, not_stored
+from commerce_api.sessions.router import REDIS_UNAVAILABLE, KnownVisitorDep, VisitorDep, not_stored
 
 REPLAYED_HEADER = "Idempotency-Replayed"
 CHECKOUT_NOT_FOUND = error_doc(
@@ -24,6 +25,12 @@ router = APIRouter(
     tags=["checkout"],
     dependencies=[Depends(not_stored)],
     responses=REDIS_UNAVAILABLE | CHECKOUT_NOT_FOUND,
+)
+orders_router = APIRouter(
+    prefix="/orders",
+    tags=["orders"],
+    dependencies=[Depends(not_stored)],
+    responses=REDIS_UNAVAILABLE,
 )
 
 
@@ -112,3 +119,19 @@ async def cancel(checkout_id: UUID, visitor: VisitorDep, session: SessionDep) ->
     with busy_when_locked():
         async with session.begin():
             await cancel_checkout(session, checkout_id, visitor.id)
+
+
+@orders_router.get(
+    "/{order_id}",
+    responses=error_doc(HTTPStatus.NOT_FOUND, "order_not_found", "No order has this id")
+    | error_doc(
+        HTTPStatus.UNPROCESSABLE_ENTITY, "invalid_request", "order_id: Input should be a UUID"
+    ),
+)
+async def read_order(order_id: UUID, known: KnownVisitorDep, session: SessionDep) -> OrderDetail:
+    """Return an order to the session that placed it, also after a sign-in. Others get 404."""
+    # Not VisitorDep: a visitor without a session has no orders, so none is started.
+    order = None if known is None else await get_order(session, order_id, known.id)
+    if order is None:
+        raise ApiError(HTTPStatus.NOT_FOUND, "order_not_found", "No order has this id")
+    return order

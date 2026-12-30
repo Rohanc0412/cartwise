@@ -9,7 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
-import { meQuery, type Shopper, signOut } from "@/lib/session-queries";
+import { becomeGuest } from "@/lib/cart-queries";
+import { abandonCheckout } from "@/lib/checkout";
+import { forgetCheckout } from "@/lib/checkout-store";
+import { meQuery, SESSION_SCOPE, type Shopper, signOut } from "@/lib/session-queries";
 
 type AccountPanelProps = {
   shopper: Shopper;
@@ -62,15 +65,18 @@ export function AccountMenu() {
   const returnFocus = () => button.current?.focus();
 
   const leaving = useMutation({
+    scope: SESSION_SCOPE,
+    networkMode: "always",
     mutationFn: async () => {
+      // Only this session can give the stock back.
+      await abandonCheckout();
       await client.cancelQueries({ queryKey: meQuery.queryKey });
       await signOut();
     },
     onSuccess: () => {
       setMenuOpen(false);
-      client.setQueryData(meQuery.queryKey, { shopper: null });
-      // Starts the new session as a guest.
-      void client.invalidateQueries({ queryKey: meQuery.queryKey });
+      forgetCheckout();
+      becomeGuest(client);
       toast("You're signed out");
     },
     onError: () => {

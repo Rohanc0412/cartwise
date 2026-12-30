@@ -295,6 +295,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Order
+         * @description Return an order to the session that placed it, also after a sign-in. Others get 404.
+         */
+        get: operations["read_order_orders__order_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -540,6 +560,11 @@ export interface components {
              * @example pm_card_visa
              */
             payment_token: components["schemas"]["Line"];
+            /**
+             * @description Stored with the order; no email is sent
+             * @example maya@example.com
+             */
+            email: components["schemas"]["Email"];
             shipping_address: components["schemas"]["ShippingAddress"];
         };
         /** ConflictDetail */
@@ -560,6 +585,7 @@ export interface components {
              */
             short_items: components["schemas"]["ShortItem"][];
         };
+        Email: string;
         /** ErrorDetail */
         ErrorDetail: {
             /**
@@ -647,6 +673,72 @@ export interface components {
              */
             product_id: string;
             quantity: components["schemas"]["Quantity"];
+        };
+        /** OrderDetail */
+        OrderDetail: {
+            /**
+             * Order Id
+             * Format: uuid
+             */
+            order_id: string;
+            /**
+             * Status
+             * @description payment_failed: the payment can never be captured
+             * @enum {string}
+             */
+            status: "placed" | "payment_failed";
+            /**
+             * Items
+             * @description As they were when ordered; sorted by title
+             */
+            items: components["schemas"]["OrderedItem"][];
+            /**
+             * Total
+             * @description In US dollars
+             * @example 39.98
+             */
+            total: string;
+            shipping_address: components["schemas"]["ShippingAddress"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** OrderedItem */
+        OrderedItem: {
+            /**
+             * Product Id
+             * @example B01AGPTD1U
+             */
+            product_id: string;
+            /**
+             * Title
+             * @example Nitrile Gloves, Box of 100
+             */
+            title: string;
+            /**
+             * Quantity
+             * @example 2
+             */
+            quantity: number;
+            /**
+             * Unit Price
+             * @description In US dollars. The order charges it, also if the price changes before
+             * @example 19.99
+             */
+            unit_price: string;
+            /**
+             * Line Total
+             * @example 39.98
+             */
+            line_total: string;
+            /**
+             * Image Url
+             * @description The first image when ordered; null if there was none, and in older orders
+             * @example https://example.com/gloves.jpg
+             */
+            image_url: string | null;
         };
         /** PlacedOrder */
         PlacedOrder: {
@@ -1976,6 +2068,79 @@ export interface operations {
                      *       "error": {
                      *         "code": "invalid_request",
                      *         "message": "checkout_id: Input should be a UUID"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "redis_unavailable",
+                     *         "message": "Redis does not answer"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_order_orders__order_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "order_not_found",
+                     *         "message": "No order has this id"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "invalid_request",
+                     *         "message": "order_id: Input should be a UUID"
                      *       }
                      *     }
                      */

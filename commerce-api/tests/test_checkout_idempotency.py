@@ -45,6 +45,10 @@ TRUNCATE checkouts, outbox_events, stock_adjustments CASCADE;
 UPDATE inventory SET reserved = 0, available = 10;
 INSERT INTO stock_adjustments (product_id, delta, reason) SELECT id, 10, 'test' FROM products;
 UPDATE products SET title = initcap(id), price = CASE id WHEN 'GLOVES' THEN 19.99 ELSE 0.10 END;
+DELETE FROM product_images;
+INSERT INTO product_images (product_id, position, url) VALUES
+    ('GLOVES', 2, 'https://example.test/second.jpg'),
+    ('GLOVES', 1, 'https://example.test/first.jpg');
 """
 ADDRESS = {
     "name": "Maya Torres",
@@ -53,6 +57,7 @@ ADDRESS = {
     "postal_code": "12345",
     "country": "US",
 }
+EMAIL = "maya@example.com"
 ABANDON = "UPDATE idempotency_keys SET lease_expires_at = now() WHERE status = 'in_progress'"
 EXPIRE = "UPDATE checkouts SET expires_at = now()"
 DUE = "UPDATE payments SET next_attempt_at = now() WHERE next_attempt_at IS NOT NULL"
@@ -176,6 +181,7 @@ def body(checkout_id: str, token: str = "card", **address: str) -> dict[str, Any
     return {
         "checkout_id": checkout_id,
         "payment_token": token,
+        "email": EMAIL,
         "shipping_address": ADDRESS | address,
     }
 
@@ -249,9 +255,12 @@ def test_an_order_is_created_and_paid(
     assert sql("SELECT type, payload->>'total', published_at FROM outbox_events") == [
         ("order.placed", "40.08", None)
     ]
-    assert sql("SELECT shipping_address->>'city', shopper_id FROM orders") == [
-        ("Springfield", None)
+    assert sql("SELECT shipping_address->>'city', email, shopper_id FROM orders") == [
+        ("Springfield", EMAIL, None)
     ]
+    # The email stays in the order: the consumers of the events do not need it.
+    assert EMAIL not in response.text
+    assert EMAIL not in str(sql("SELECT payload FROM outbox_events"))
     assert _run(order_settings, find_violations) == []
 
 
@@ -342,12 +351,46 @@ def test_an_invalid_body_does_not_use_up_the_key(visitor: TestClient) -> None:
     assert pay(visitor, body(checkout_id)).status_code == 201
 
 
+@pytest.mark.parametrize(
+    "email",
+    [
+        None,
+        "",
+        "maya",
+        "maya@example",
+        "@example.com",
+        "a b@example.com",
+        "a@b@example.com",
+        "a\x00b@example.com",
+        "maya@example.com\nBcc: x@example.com",
+        "a" * 243 + "@example.com",
+    ],
+)
+def test_an_order_needs_an_email_address(visitor: TestClient, sql: Sql, email: str | None) -> None:
+    order = body(hold(visitor)) | {"email": email}
+    if email is None:
+        del order["email"]
+
+    response = pay(visitor, order)
+
+    assert error_code(response) == (422, "invalid_request")
+    assert "email" in response.json()["error"]["message"]
+    assert_no_order(sql)
+
+
+def test_spaces_around_the_email_are_not_stored(visitor: TestClient, sql: Sql) -> None:
+    assert pay(visitor, body(hold(visitor)) | {"email": f" {EMAIL} "}).status_code == 201
+    assert sql("SELECT email FROM orders") == [(EMAIL,)]
+
+
 def test_the_same_key_with_another_body_is_refused(visitor: TestClient, sql: Sql) -> None:
     checkout_id = hold(visitor)
     first = pay(visitor, body(checkout_id))
 
     changed = pay(visitor, body(checkout_id, city="Shelbyville"))
 
+    assert error_code(changed) == (422, "idempotency_key_reused")
+    changed = pay(visitor, body(checkout_id) | {"email": "other@example.com"})
     assert error_code(changed) == (422, "idempotency_key_reused")
     # Another order of the fields is the same body.
     same = pay(visitor, dict(reversed(body(checkout_id).items())))
@@ -629,6 +672,8 @@ def test_a_capture_that_is_refused_for_good_flags_the_order(
     assert response.json()["status"] == "placed"
     assert sql("SELECT status FROM payments") == [("capture_failed",)]
     assert sql("SELECT status FROM orders") == [("payment_failed",)]
+    order = visitor.get(f"/orders/{response.json()['order_id']}")
+    assert order.json()["status"] == "payment_failed"
 
 
 def test_an_order_that_cannot_be_stored_changes_nothing(
@@ -670,6 +715,77 @@ def test_a_sign_in_during_the_payment_keeps_the_order(
     )
 
     assert pay(visitor, order).status_code == 201
+
+
+def test_the_session_that_ordered_reads_the_order(visitor: TestClient, sql: Sql) -> None:
+    placed = pay(visitor, body(hold(visitor))).json()
+    # The order keeps the title, the price and the photo that were bought.
+    sql(
+        "UPDATE products SET title = 'New ' || title, price = 500;"
+        "DELETE FROM product_images;"
+        "INSERT INTO product_images SELECT id, 0, 'https://example.test/new.jpg' FROM products"
+    )
+
+    response = visitor.get(f"/orders/{placed['order_id']}")
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    del placed["checkout_id"]
+    gloves, tape = placed["items"]
+    assert response.json() == placed | {
+        "items": [
+            gloves | {"image_url": "https://example.test/first.jpg"},
+            tape | {"image_url": None},
+        ],
+        "shipping_address": ADDRESS | {"line2": None, "region": None},
+    }
+    assert [item["title"] for item in placed["items"]] == ["Gloves", "Tape"]
+
+
+def test_an_order_follows_every_sign_in_of_its_session(visitor: TestClient) -> None:
+    order_id = pay(visitor, body(hold(visitor))).json()["order_id"]
+    guest_cookie = visitor.cookies[COOKIE_NAME]
+    (shopper,) = visitor.get("/auth/sample-shoppers").json()["items"]
+
+    for _ in range(2):
+        signed_in = visitor.post("/auth/sign-in", json={"shopper_id": shopper["id"]})
+        assert signed_in.status_code == 200
+        assert visitor.get(f"/orders/{order_id}").status_code == 200
+
+    # The cookie from before the sign-in opens nothing any more.
+    visitor.cookies.clear()
+    visitor.cookies.set(COOKIE_NAME, guest_cookie)
+    assert error_code(visitor.get(f"/orders/{order_id}")) == (404, "order_not_found")
+
+
+def test_nobody_else_reads_the_order(app: FastAPI, visitor: TestClient) -> None:
+    order_id = pay(visitor, body(hold(visitor))).json()["order_id"]
+    (shopper,) = visitor.get("/auth/sample-shoppers").json()["items"]
+    sign_in = {"shopper_id": shopper["id"]}
+    assert visitor.post("/auth/sign-in", json=sign_in).status_code == 200
+
+    with TestClient(app) as other:
+        without_session = other.get(f"/orders/{order_id}")
+        assert error_code(without_session) == (404, "order_not_found")
+        assert "set-cookie" not in without_session.headers
+        other.get("/auth/me")
+        assert error_code(other.get(f"/orders/{order_id}")) == (404, "order_not_found")
+        # Everybody can sign in as this shopper, so that is no proof.
+        assert other.post("/auth/sign-in", json=sign_in).status_code == 200
+        refused = other.get(f"/orders/{order_id}")
+        assert error_code(refused) == (404, "order_not_found")
+        # The answer does not tell that the order exists.
+        assert refused.content == other.get(f"/orders/{uuid4()}").content
+
+    assert visitor.post("/auth/sign-out").status_code == 204
+    assert error_code(visitor.get(f"/orders/{order_id}")) == (404, "order_not_found")
+
+
+def test_an_unknown_order_is_not_found(visitor: TestClient) -> None:
+    pay(visitor, body(hold(visitor)))
+
+    assert error_code(visitor.get(f"/orders/{uuid4()}")) == (404, "order_not_found")
+    assert error_code(visitor.get("/orders/1")) == (422, "invalid_request")
 
 
 def test_old_keys_are_deleted(order_settings: Settings, visitor: TestClient, sql: Sql) -> None:

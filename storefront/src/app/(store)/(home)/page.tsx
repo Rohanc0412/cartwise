@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { Suspense } from "react";
 
+import { AddToCartButton } from "@/components/add-to-cart-button";
 import { CategoryTile } from "@/components/category-tile";
 import { EmptyState } from "@/components/empty-state";
 import { ProductCard } from "@/components/product-card";
@@ -51,7 +52,11 @@ async function TopRated() {
     <ul className={RAIL}>
       {products.map((product) => (
         <li key={product.id} className={RAIL_ITEM}>
-          <ProductCard product={product} href={`/p/${product.id}`} />
+          <ProductCard
+            product={product}
+            href={`/p/${product.id}`}
+            action={<AddToCartButton product={product} />}
+          />
         </li>
       ))}
     </ul>

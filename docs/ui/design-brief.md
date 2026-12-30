@@ -50,6 +50,10 @@ All colors are OKLCH variables with `light-dark(light, dark)`, so both themes ar
   1024 px they are in a sheet and wait for "Apply".
 - **Long texts start folded** after six lines, so what follows them stays in reach.
 - **Shadows only on things that float**: menus, dialogs, sheets, toasts.
+- **The add button of a card lies on its photo**, so prices and titles keep their lines.
+- **Adding opens the cart next to the page**: the shopper sees what happened and loses no place.
+- **Checkout is one question per step.** The time of the hold stays on the screen; below 1024 px the
+  total comes before the form, and the items before the Pay button.
 
 ## Motion
 - **150–250 ms, ease-out**: long enough to see where something came from, never something to wait for.
@@ -61,3 +65,6 @@ All colors are OKLCH variables with `light-dark(light, dark)`, so both themes ar
 ## Words
 - Buttons name the action: "Empty cart", not "OK".
 - Errors say what happened and what to do; empty states say what comes next.
+- In the checkout, a problem also says if the shopper is charged and if the items are still on hold.
+- Problems stay on the page as a notice, next to the button that solves them. A toast is only for the
+  cart, where the page already shows the result.

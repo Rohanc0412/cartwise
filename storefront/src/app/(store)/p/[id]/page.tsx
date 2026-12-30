@@ -105,7 +105,15 @@ async function Product({ params }: PageProps<"/p/[id]">) {
             <Price size="lg" amount={product.price} />
             <StockStatus status={product.stock_status} />
           </div>
-          <BuyBox soldOut={product.stock_status === "sold_out"} />
+          <BuyBox
+            product={{
+              id: product.id,
+              title: product.title,
+              price: product.price,
+              image_url: product.images[0] ?? null,
+            }}
+            soldOut={product.stock_status === "sold_out"}
+          />
           {product.features.length > 0 && (
             <section aria-labelledby="features-title" className="flex flex-col gap-3 border-t pt-6">
               <h2 id="features-title" className="text-xl font-semibold">

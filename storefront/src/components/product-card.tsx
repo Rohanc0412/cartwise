@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { HighlightedText } from "@/components/highlighted-text";
 import { Price } from "@/components/price";
@@ -21,6 +22,8 @@ type ProductCardProps = {
   preload?: boolean;
   /** What the shopper searched for; its words are marked in the title. */
   query?: string;
+  /** A small button on the photo, such as AddToCartButton. */
+  action?: ReactNode;
   /** Holds the card in a state; only for /design. */
   "data-show"?: "hover" | "focus";
 };
@@ -31,6 +34,7 @@ export function ProductCard({
   compareAt,
   preload,
   query,
+  action,
   "data-show": show,
 }: ProductCardProps) {
   const saving = compareAt ? Math.round((1 - Number(product.price) / Number(compareAt)) * 100) : 0;
@@ -65,6 +69,13 @@ export function ProductCard({
         )}
       </div>
       <RatingStars value={product.average_rating} count={product.rating_count} />
+      {/* Last, so that people hear what the product is before the button. The rest of this layer
+          lets clicks through to the link. */}
+      {action && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex aspect-product items-end justify-end p-2 *:pointer-events-auto">
+          {action}
+        </div>
+      )}
     </article>
   );
 }

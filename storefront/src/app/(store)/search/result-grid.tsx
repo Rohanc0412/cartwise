@@ -4,6 +4,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { AddToCartButton } from "@/components/add-to-cart-button";
 import { ErrorState } from "@/components/error-state";
 import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
 import { resultsKey, type SearchState } from "@/lib/search-params";
@@ -220,6 +221,7 @@ export function ResultGrid({ search, total, stale, page, onPageChange }: ResultG
                   href={`/p/${item.id}`}
                   query={search.q}
                   preload={index < 4}
+                  action={<AddToCartButton product={item} />}
                 />
               ) : (
                 <ProductCardSkeleton brand={false} />
