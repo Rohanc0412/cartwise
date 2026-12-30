@@ -5,13 +5,13 @@ from pathlib import Path
 
 import asyncpg
 import pytest
-from alembic import command
 from alembic.config import Config
 from cartwise_pipelines.ingest.clean import clean_category
 from cartwise_pipelines.ingest.files import CategoryFiles, SourceVersion
 from cartwise_pipelines.ingest.load import load_catalog
 from commerce_api.main import create_app
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres, connect_redis, migrate
 from fastapi.testclient import TestClient
 from redis import Redis
 from sqlalchemy import make_url
@@ -49,7 +49,7 @@ def new_database(postgres_url: str) -> NewDatabase:
 
     async def create(name: str) -> None:
         url = server.set(drivername="postgresql").render_as_string(hide_password=False)
-        connection = await asyncpg.connect(url)
+        connection = await connect_postgres(url)
         await connection.execute(f'CREATE DATABASE "{name}"')
         await connection.close()
 
@@ -57,7 +57,7 @@ def new_database(postgres_url: str) -> NewDatabase:
         asyncio.run(create(name))
         config = Config(ALEMBIC_INI)
         config.attributes["url"] = server.set(database=name)
-        command.upgrade(config, "head")
+        migrate(config)
         return Settings.model_validate(
             {
                 "postgres_host": server.host,
@@ -84,7 +84,7 @@ def redis_address(redis_url: str) -> dict[str, str | int]:
 @pytest.fixture
 def redis(redis_url: str) -> Iterator[Redis]:
     """An empty Redis."""
-    with Redis.from_url(redis_url, decode_responses=True) as redis:
+    with connect_redis(redis_url, decode_responses=True) as redis:
         redis.flushdb()
         yield redis
 
@@ -110,7 +110,7 @@ def catalog_settings(
     catalog = settings.database_url.set(drivername="postgresql")
 
     async def load() -> None:
-        connection = await asyncpg.connect(catalog.render_as_string(hide_password=False))
+        connection = await connect_postgres(catalog.render_as_string(hide_password=False))
         await load_catalog(connection, folder / "clean")
         await connection.execute(ADJUST_FIXTURES)
         await connection.close()
@@ -131,7 +131,7 @@ def query(catalog_settings: Settings) -> Query:
     url = catalog_settings.database_url.set(drivername="postgresql")
 
     async def fetch(sql: str) -> list[asyncpg.Record]:
-        connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+        connection = await connect_postgres(url.render_as_string(hide_password=False))
         try:
             return await connection.fetch(sql)
         finally:

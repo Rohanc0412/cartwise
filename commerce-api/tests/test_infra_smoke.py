@@ -1,8 +1,8 @@
 """Check the services of docker-compose.yml; skipped when they are not running."""
 
-import asyncpg
 import pytest
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
@@ -21,15 +21,9 @@ def settings() -> Settings:
 
 async def test_postgres_has_the_extensions(settings: Settings) -> None:
     address = f"{settings.postgres_host}:{settings.postgres_port}"
+    url = settings.database_url.set(drivername="postgresql")
     try:
-        connection = await asyncpg.connect(
-            host=settings.postgres_host,
-            port=settings.postgres_port,
-            user=settings.postgres_user,
-            password=settings.postgres_password.get_secret_value(),
-            database=settings.postgres_db,
-            timeout=5,
-        )
+        connection = await connect_postgres(url.render_as_string(hide_password=False), timeout=5)
     except OSError:
         pytest.skip(f"Postgres is not running on {address}; start it with: make infra-up")
     try:

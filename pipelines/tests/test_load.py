@@ -9,6 +9,7 @@ from cartwise_pipelines.ingest.files import CategoryFiles
 from cartwise_pipelines.ingest.load import load_catalog, main, starting_stock
 from cartwise_pipelines.ingest.sample import write_sample
 from cartwise_pipelines.ingest.tables import TABLES, table_file, write_lines
+from container_fixtures import connect_postgres
 from testcontainers.community.postgres import PostgresContainer
 
 from scripts.invariants import find_violations
@@ -196,7 +197,7 @@ async def test_a_load_waits_for_an_order_in_progress(
     await load_catalog(database, folder)
     ordered = await database.fetchval("SELECT max(id) FROM products")
     server = postgres.get_connection_url(driver=None).rsplit("/", 1)[0]
-    buyer = await asyncpg.connect(f"{server}/catalog_copy")
+    buyer = await connect_postgres(f"{server}/catalog_copy")
     try:
         async with asyncio.TaskGroup() as tasks, buyer.transaction():
             await buyer.execute(ORDER.replace("$ordered$", f"'{ordered}'"))

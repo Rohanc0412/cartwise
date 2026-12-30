@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from container_fixtures import migrate
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -24,7 +25,7 @@ PRODUCT = (
 def config(postgres_url: str) -> Iterator[Config]:
     config = Config(ALEMBIC_INI)
     config.attributes["url"] = postgres_url
-    command.upgrade(config, "head")
+    migrate(config)
     yield config
     command.downgrade(config, "base")
 

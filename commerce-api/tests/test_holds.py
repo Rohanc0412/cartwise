@@ -24,6 +24,7 @@ from commerce_api.inventory.holds import (
 )
 from commerce_api.inventory.sweeper import sweeping
 from commerce_api.settings import Settings
+from container_fixtures import connect_postgres
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -65,7 +66,7 @@ def holds_settings(new_database: Callable[[str], Settings]) -> Settings:
 async def database(holds_settings: Settings) -> AsyncIterator[asyncpg.Connection]:
     """A connection of its own, to look at the tables from outside the code under test."""
     url = holds_settings.database_url.set(drivername="postgresql")
-    connection = await asyncpg.connect(url.render_as_string(hide_password=False))
+    connection = await connect_postgres(url.render_as_string(hide_password=False))
     await connection.execute(RESET)
     yield connection
     await connection.close()
