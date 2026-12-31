@@ -385,3 +385,56 @@ Written by `make eval-search`, which also writes evals/results/search.json.
 - The times change from run to run, unlike the results in the section above.
 
 Written by `make eval-search`, which also writes evals/results/search_latency.json.
+
+## Search timings and the review-rating index
+
+Measured for commit `49c10e3` of 2026-12-31; the notes do not give the day of each run. Full catalog with
+104,853 products, same laptop. A product page used to count its stars by reading every review from the table.
+Migration 0012 adds an index that answers the count alone.
+
+| Two full browser runs | Before the index | After |
+| --- | --- | --- |
+| Searches that took over 300 ms | 6 | 0 |
+| Searches that lost one side to the time limit of 500 ms (`degraded`) | 2 | 0 |
+| Slowest search | 1,094 ms | 280 ms |
+| of which the SQL of semantic search | 1,083 ms | 31 ms |
+
+- The 280 ms were a pause of the whole machine, not a slow search.
+- The reviews of the 100 most popular products are on 771 MB of pages. Search needs about 770 MB, and
+  `shared_buffers` is 1 GB.
+- The index only helps after a `VACUUM` of `reviews`; autovacuum does it after a load.
+
+How it was measured:
+- `make test-e2e`, twice before and twice after the index. The browser tests open random popular products
+  while others search.
+- The file cache of the search tables was emptied before every run, so a page that Postgres had dropped from
+  its memory had to come from disk. Without that step, the file cache usually hides the problem.
+- The timing code was temporary and is not in the repository. These numbers come from the notes of that work;
+  the raw output was not kept.
+
+## Checkout browser tests and the two-tab race
+
+Measured for commit `6fe3d92` of 2026-12-31; the notes do not give the day of each run. Same laptop, with the
+local database.
+
+| Runs of `checkout.spec.ts` | Failed | Runs |
+| --- | --- | --- |
+| Before the fixes, 21 tests 20 times each | 10 | 420 |
+| After the fixes, 22 tests 20 times each | 0 | 440 |
+
+- All 10 failures were mistakes in the tests. In 5, the test filled the cart before the page had its session;
+  in 3, a label also matched the buttons of an "Etekcity" product; in 2, two tests wanted the same few units.
+- The search for the cause also found a real race in the store, which had not caused these failures: two tabs
+  that a new visitor opens at once started two sessions.
+
+The new test for that race, "two tabs that a new visitor opens at once share one session and one cart":
+
+| Store | Passed | Failed | Runs |
+| --- | --- | --- | --- |
+| Before the fix | 0 | 8 | 8 |
+| After the fix | 8 | 0 | 8 |
+
+How it was measured:
+- `make test-e2e` with `checkout.spec.ts --repeat-each 20`, and the two-tab test 8 times with and without the
+  change of `session-queries.ts`.
+- These numbers come from the notes of that work; the raw output was not kept.

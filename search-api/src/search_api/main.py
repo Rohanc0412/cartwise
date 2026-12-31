@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from search_api.cache import Cache, open_cache
@@ -31,6 +32,12 @@ from search_api.warmup import WARM_UP_QUERY, WarmUp
 
 SERVICE_NAME = "search-api"
 WARMING_UP = (HTTPStatus.SERVICE_UNAVAILABLE, "warming_up", "The service is still starting")
+DATABASE_UNAVAILABLE = (
+    HTTPStatus.SERVICE_UNAVAILABLE,
+    "database_unavailable",
+    "Postgres does not answer",
+)
+READY_TIMEOUT_SECONDS = 2
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +88,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with open_sessions(settings) as sessions, open_cache(settings) as cache:
+            app.state.sessions = sessions
             app.state.autocompleter = Autocompleter(sessions, cache)
             preparing = asyncio.create_task(prepare(app, sessions, cache))
             try:
@@ -108,9 +116,16 @@ def create_app(
 
     @app.get("/ready", responses=error_doc(*WARMING_UP))
     async def ready() -> Health:
-        """Tell that the models are loaded and a first search has run."""
+        """Tell that the models are loaded, a first search has run, and Postgres answers now."""
         if not warm_up.ready:
             raise ApiError(*WARMING_UP)
+        sessions: async_sessionmaker[AsyncSession] = app.state.sessions
+        try:
+            async with asyncio.timeout(READY_TIMEOUT_SECONDS), sessions() as session:
+                await session.execute(text("SELECT 1"))
+        except Exception as error:  # Whatever the cause, the database cannot be used.
+            logger.warning("database unavailable", extra={"cause": repr(error)})
+            raise ApiError(*DATABASE_UNAVAILABLE) from error
         return Health()
 
     return app

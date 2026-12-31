@@ -8,8 +8,9 @@ import logging
 import time
 from dataclasses import replace
 from http import HTTPStatus
+from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from search_api.cache import Cache
@@ -28,7 +29,7 @@ WARM_UP_QUERY = SearchQuery(q="stainless steel", min_price=1, min_rating=2)
 PREWARM_TIMEOUT_MS = 60_000
 # pg_prewarm of a table leaves out its TOAST table, where Postgres stores large values: here most
 # embeddings and search vectors.
-PREWARM = text("""
+PREWARM = """
     SELECT sum(pg_prewarm(relation))::bigint
     FROM (
         SELECT unnest(ARRAY[oid, reltoastrelid])::regclass AS relation
@@ -36,7 +37,7 @@ PREWARM = text("""
         UNION ALL VALUES
             ('ix_products_search_vector'::regclass), ('ix_products_embedding'::regclass)
     ) AS relations
-""")
+"""
 # On a busy machine a search can still reach the time limit. What it has read stays in the caches,
 # so the next one gets further.
 MAX_SEARCHES = 10
@@ -125,7 +126,11 @@ async def _prewarm(sessions: async_sessionmaker[AsyncSession]) -> int:
         await session.execute(
             select(func.set_config("statement_timeout", str(PREWARM_TIMEOUT_MS), True))
         )
-        pages: int = (await session.execute(PREWARM)).scalar_one()
+        # Straight to the driver: only it can replace db_command_timeout_seconds for one statement.
+        connection = await (await session.connection()).get_raw_connection()
+        driver: Any = connection.driver_connection
+        # A little longer than the limit in Postgres, which then ends the statement itself.
+        pages: int = await driver.fetchval(PREWARM, timeout=PREWARM_TIMEOUT_MS / 1000 + 5)
         return pages
 
 

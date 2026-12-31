@@ -73,7 +73,7 @@ export interface paths {
         };
         /**
          * Ready
-         * @description Tell that the models are loaded and a first search has run.
+         * @description Tell that the models are loaded, a first search has run, and Postgres answers now.
          */
         get: operations["ready_ready_get"];
         put?: never;

@@ -61,7 +61,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if current.inventory_mode == "naive":
             logger.warning("INVENTORY_MODE=naive oversells; it is only for demonstrations")
         async with (
-            open_sessions(current.database_url) as sessions,
+            open_sessions(
+                current.database_url,
+                command_timeout=current.db_command_timeout_seconds,
+                pool_timeout=current.db_pool_timeout_seconds,
+            ) as sessions,
             open_redis(current) as redis,
             open_payments(current) as payments,
             sweeping(sessions.begin, current.hold_sweep_seconds),
