@@ -16,7 +16,7 @@ NPM := cd "$$PWD" && npm --prefix storefront
 	test-pipelines test-evals build-storefront dev sql migrate infra-up infra-down infra-reset infra-logs \
 	ingest-download ingest-profile ingest-load ingest-sample ingest-build-sample sample-shoppers \
 	index embeddings-sanity eval-pool eval-judge label eval-agreement eval-search \
-	train-search-ranker gen-client check-client test-e2e ui-shots invariants consume
+	train-search-ranker recs-split gen-client check-client test-e2e ui-shots invariants consume
 
 help: ## List every target
 	@uv run --no-project python scripts/make_help.py
@@ -189,3 +189,7 @@ eval-search: ## Measure the quality and speed of the search modes; writes evals/
 # Run it again after a change of the ranking features, the labels or the hybrid search.
 train-search-ranker: ## Train the model of mode=reranked; stops when pairs have no grade
 	uv run python -m cartwise_pipelines.search_ranking.train
+
+recs-split: ## Split the purchase history of the shoppers by date into train, validation and test files in data/recs
+	uv run python -m cartwise_pipelines.recommendations.build_interactions
+	uv run python -m cartwise_pipelines.recommendations.split
