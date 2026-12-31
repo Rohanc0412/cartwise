@@ -1,5 +1,6 @@
 """Settings read from environment variables, or from .env in the working directory."""
 
+from datetime import date
 from pathlib import Path
 
 from pydantic import PositiveInt, SecretStr
@@ -28,6 +29,15 @@ class EmbeddingSettings(BaseSettings):
 
     models_dir: Path = Path("models")
     embeddings_dir: Path = Path("data/embeddings")
+
+
+class RecommendationSettings(BaseSettings):
+    """The dates that divide the interactions; without one, the split picks it from the data."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
+
+    recs_valid_cutoff: date | None = None
+    recs_test_cutoff: date | None = None
 
 
 class DatabaseSettings(BaseSettings):

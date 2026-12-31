@@ -10,6 +10,7 @@ dependencies = [
     "lightgbm>=4.7.0",
     "numpy>=2.5.5",
     "pgvector>=0.5.1",
+    "polars>=2.2.0",
     "pydantic-settings>=2.16.4",
     "search-api",
     "sentence-transformers>=6.3.0",
