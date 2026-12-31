@@ -1,6 +1,12 @@
 // What the checkout tests and the screenshots of the checkout share.
 
-import type { APIRequestContext, Browser, Locator, Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type Browser,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 
 const API = process.env.COMMERCE_API_URL ?? "http://127.0.0.1:8101";
 /** The address of the session endpoints, below that of the store. */
@@ -14,13 +20,21 @@ export type Product = {
   images: string[];
 };
 
-/** Products of the catalog in random order, so that tests at the same time rarely share one. */
+/** Every worker has its own products, so tests at the same time never compete for the same units. */
+function isMine({ id }: Product): boolean {
+  const { config, parallelIndex } = test.info();
+  const sum = [...id].reduce((total, letter) => total + letter.charCodeAt(0), 0);
+  return sum % config.workers === parallelIndex;
+}
+
+/** The products of this worker in random order. */
 async function* randomProducts(request: APIRequestContext): AsyncGenerator<Product> {
   let cursor = "";
   for (;;) {
     const page = await request.get(`${API}/products?limit=100${cursor && `&cursor=${cursor}`}`);
     const { items, next_cursor } = await page.json();
     const shuffled = (items as Product[])
+      .filter(isMine)
       .map((item) => ({ item, order: Math.random() }))
       .sort((a, b) => a.order - b.order);
     for (const { item } of shuffled) {
@@ -87,6 +101,9 @@ export async function pickScarceProduct(
 
 /** Fills the cart of the visitor of this page without the UI. */
 export async function fillCart(page: Page, items: [Product, number][]) {
+  // These requests do not wait for /auth/me, as those of the store do. Sent before its answer, they
+  // would start a second session, and the page would show the empty cart of the other one.
+  await page.getByRole("banner").getByRole("link", { name: /^Cart, / }).waitFor();
   for (const [{ id }, quantity] of items) {
     const answer = await page.request.post(`${SESSION_API}/cart/items`, {
       data: { product_id: id, quantity },
@@ -96,12 +113,14 @@ export async function fillCart(page: Page, items: [Product, number][]) {
 }
 
 export async function fillDetails(page: Page) {
-  await page.getByLabel("Full name").fill("Maya Torres");
-  await page.getByLabel("Email").fill("maya@example.com");
-  await page.getByLabel("Street address").fill("1 Main Street");
-  await page.getByLabel("City").fill("Springfield");
-  await page.getByLabel("State").fill("Illinois");
-  await page.getByLabel("ZIP code").fill("62701");
+  // Exact, because the buttons of an "Etekcity" product also have "city" in their label.
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  await field("Full name").fill("Maya Torres");
+  await field("Email").fill("maya@example.com");
+  await field("Street address").fill("1 Main Street");
+  await field("City").fill("Springfield");
+  await field("State").fill("Illinois");
+  await field("ZIP code").fill("62701");
 }
 
 /** From the first step to the last one. */
