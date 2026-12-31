@@ -144,6 +144,19 @@ def test_the_warm_up_reads_the_products_and_both_search_indexes(
     assert entry["pages"] == sum(pages.values())
 
 
+def test_reading_the_indexes_may_take_longer_than_the_limit_of_a_statement(
+    catalog_settings: Settings, log: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else a service with a cold database would never become ready."""
+    monkeypatch.setattr(warmup, "PREWARM", "SELECT 7 FROM pg_sleep(1.5)")
+    settings = catalog_settings.model_copy(update={"db_command_timeout_seconds": 1})
+    with TestClient(create_app(settings, load_fake, lambda _: None)) as client:
+        wait_for(lambda: is_ready(client))
+
+    assert "warm-up failed" not in log.getvalue()
+    assert '"pages": 7' in log.getvalue()
+
+
 def test_not_ready_without_postgres(
     catalog_settings: Settings, closed_port: int, log: io.StringIO
 ) -> None:

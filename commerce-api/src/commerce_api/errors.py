@@ -11,9 +11,16 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException
 
+from commerce_api.db import DatabaseUnavailableError, is_connection_lost
+
 logger = logging.getLogger(__name__)
+
+# When a client may try again after Postgres did not answer.
+RETRY_AFTER_SECONDS = 5
 
 
 class ErrorDetail(BaseModel):
@@ -99,6 +106,25 @@ async def _redis_unavailable(_request: Request, error: Exception) -> JSONRespons
     )
 
 
+def _service_unavailable(error: Exception) -> JSONResponse:
+    logger.warning("database unavailable", extra={"cause": repr(error)})
+    return error_response(
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "The database does not answer; try again",
+        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+    )
+
+
+async def _no_connection(_request: Request, error: Exception) -> JSONResponse:
+    return _service_unavailable(error)
+
+
+async def _database_error(_request: Request, error: DBAPIError) -> JSONResponse:
+    if not is_connection_lost(error):
+        raise error  # A mistake in a statement stays a crash with status 500.
+    return _service_unavailable(error)
+
+
 def add_error_handlers(app: FastAPI) -> None:
     """Crashes are not handled here but in RequestLogMiddleware."""
     app.exception_handler(ApiError)(_api_error)
@@ -106,3 +132,9 @@ def add_error_handlers(app: FastAPI) -> None:
     app.exception_handler(RequestValidationError)(_invalid_request)
     app.exception_handler(RedisConnectionError)(_redis_unavailable)
     app.exception_handler(RedisTimeoutError)(_redis_unavailable)
+    app.exception_handler(DatabaseUnavailableError)(_no_connection)
+    app.exception_handler(PoolTimeoutError)(_no_connection)  # Over db_pool_timeout_seconds.
+    # Of a statement over db_command_timeout_seconds: SQLAlchemy does not wrap this error of the
+    # driver. No other TimeoutError may leave an endpoint; give it an error of its own instead.
+    app.exception_handler(TimeoutError)(_no_connection)
+    app.exception_handler(DBAPIError)(_database_error)

@@ -77,3 +77,21 @@ def test_an_empty_session_secret_is_refused(monkeypatch: pytest.MonkeyPatch) -> 
 
     with pytest.raises(ValidationError, match="session_secret"):
         Settings()
+
+
+def test_production_refuses_the_naive_inventory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # No .env here.
+    monkeypatch.setenv("SESSION_SECRET", "x" * 32)
+    monkeypatch.setenv("INVENTORY_MODE", "naive")
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(ValidationError, match="INVENTORY_MODE"):
+        Settings()
+
+    monkeypatch.setenv("APP_ENV", "development")
+    assert Settings().inventory_mode == "naive"
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("INVENTORY_MODE", "atomic")
+    assert Settings().inventory_mode == "atomic"

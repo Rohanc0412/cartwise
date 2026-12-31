@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     postgres_user: str = "cartwise"
     postgres_password: SecretStr = SecretStr("cartwise")
     postgres_db: str = "cartwise"
+    # Longest wait for one statement, also when Postgres is frozen and cannot stop it itself.
+    db_command_timeout_seconds: float = Field(5, gt=0)
+    # Longest wait for a free connection, when the requests before use them all.
+    db_pool_timeout_seconds: float = Field(3, gt=0)
     redis_host: str = "127.0.0.1"
     redis_port: int = 6389
     session_secret: SecretStr = Field(SecretStr(DEVELOPMENT_SECRET), min_length=16)
@@ -35,7 +39,7 @@ class Settings(BaseSettings):
     hold_ttl: int = Field(600, ge=1)  # Seconds
     hold_sweep_seconds: float = Field(15, gt=0)
     checkout_holds_per_minute: int = Field(10, ge=1)
-    # naive oversells on purpose, to show why atomic is needed.
+    # naive oversells on purpose, to show why atomic is needed. Production refuses it.
     inventory_mode: Literal["atomic", "naive"] = "atomic"
 
     payment_provider: Literal["simulated", "stripe"] = "simulated"
@@ -66,6 +70,12 @@ class Settings(BaseSettings):
                 f"set SESSION_SECRET to a random text of {PRODUCTION_SECRET_LENGTH} characters"
                 " or more"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _no_overselling_in_production(self) -> Self:
+        if self.app_env == "production" and self.inventory_mode == "naive":
+            raise ValueError("INVENTORY_MODE=naive oversells; set it to atomic in production")
         return self
 
     @property

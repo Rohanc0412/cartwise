@@ -6,8 +6,10 @@ and only when a test needs it.
 
 import asyncio
 import logging
+import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from contextlib import contextmanager
 
 import asyncpg
 import pytest
@@ -173,6 +175,90 @@ def migrate(config: Config) -> None:
     and 0005, which cannot run in a transaction, first removes what a failed run left.
     """
     retry_connection_sync("Migrations", lambda: command.upgrade(config, "head"))
+
+
+class Proxy:
+    """Passes connections on to a server, and can act as if that server went away.
+
+    So a test can lose the database without stopping the container that the other tests use.
+    """
+
+    def __init__(self, host: str, port: int) -> None:
+        self._target = (host, port)
+        self._loop = asyncio.new_event_loop()
+        self._server: asyncio.Server | None = None
+        self._writers: set[asyncio.StreamWriter] = set()
+        self._connections: set[asyncio.Task[None]] = set()
+        self._answers = asyncio.Event()
+        self.port = 0
+
+    def start(self) -> None:
+        """Accept connections, after a stop at the same port again."""
+        self._run(self._start())
+
+    def stop(self) -> None:
+        """Break all connections and refuse new ones."""
+        self._run(self._stop())
+
+    def freeze(self) -> None:
+        """Keep all connections, but pass nothing on any more."""
+        self._loop.call_soon_threadsafe(self._answers.clear)
+
+    def _run(self, work: Coroutine[None, None, None]) -> None:
+        asyncio.run_coroutine_threadsafe(work, self._loop).result(10)
+
+    async def _start(self) -> None:
+        self._answers.set()
+        self._server = await asyncio.start_server(self._connect, "127.0.0.1", self.port)
+        self.port = self._server.sockets[0].getsockname()[1]
+
+    async def _stop(self) -> None:
+        if self._server:
+            self._server.close()
+            self._server = None
+        for writer in self._writers:
+            writer.transport.abort()
+        self._writers.clear()
+        self._answers.set()  # So that frozen connections end too.
+        if self._connections:
+            await asyncio.wait(self._connections, timeout=5)
+
+    async def _connect(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task:
+            self._connections.add(task)
+            task.add_done_callback(self._connections.discard)
+        self._writers.add(writer)
+        server_reader, server_writer = await asyncio.open_connection(*self._target)
+        self._writers.add(server_writer)
+        await asyncio.gather(self._pass(reader, server_writer), self._pass(server_reader, writer))
+
+    async def _pass(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while data := await reader.read(65536):
+                await self._answers.wait()
+                writer.write(data)
+                await writer.drain()
+        except OSError:  # The connection is broken.
+            pass
+        finally:
+            writer.close()
+
+
+@contextmanager
+def proxy(host: str, port: int) -> Iterator[Proxy]:
+    """Run a proxy to a server in a thread of its own."""
+    running = Proxy(host, port)
+    loop = running._loop
+    thread = threading.Thread(target=loop.run_forever, daemon=True)
+    thread.start()
+    try:
+        running.start()
+        yield running
+        running.stop()
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(10)
 
 
 def report_startup(name: str, start: float) -> None:

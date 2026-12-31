@@ -337,7 +337,7 @@
     "/ready": {
       "get": {
         "summary": "Ready",
-        "description": "Tell that the models are loaded and a first search has run.",
+        "description": "Tell that the models are loaded, a first search has run, and Postgres answers now.",
         "operationId": "ready_ready_get",
         "responses": {
           "200": {

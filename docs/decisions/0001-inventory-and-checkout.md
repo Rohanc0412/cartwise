@@ -214,8 +214,9 @@ first image, the unit price and the quantity, and refers to its hold and its pro
   order. If that happens during a payment, the total no longer equals the authorized amount, so the
   answer is 409 `checkout_not_active` and the authorization is voided.
 - **Before it deletes, a load locks `checkouts`** until its end. It waits for the orders in progress, and
-  meanwhile new checkouts get 503 `checkout_busy` and sign-ins wait. So load a new catalog when the store
-  is quiet.
+  meanwhile new checkouts get 503 `checkout_busy`. Sign-ins wait at most 5 seconds
+  (`DB_COMMAND_TIMEOUT_SECONDS`) and then get 503 `service_unavailable`; the visitor keeps the old session and
+  can try again. So load a new catalog when the store is quiet.
 
 ## Invariants to test
 
