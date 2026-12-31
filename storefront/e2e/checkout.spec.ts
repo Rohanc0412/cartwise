@@ -237,6 +237,45 @@ test("a card adds its product, and the count changes before the server answers",
   await expect(cartButton(page)).toHaveAccessibleName("Cart, 1 item");
 });
 
+test("two tabs that a new visitor opens at once share one session and one cart", async ({
+  page,
+  context,
+}) => {
+  let sessions = 0;
+  context.on("response", async (response) => {
+    const cookie = await response.headerValue("set-cookie").catch(() => null);
+    if (cookie?.startsWith("cartwise_session=")) sessions++;
+  });
+  // Without a turn for each tab, both ask before one of them has the cookie.
+  const asked = new Set<Page>();
+  let release = () => {};
+  const bothAsked = new Promise<void>((resolve) => (release = resolve));
+  await context.route("**/auth/me", async (route) => {
+    if (asked.add(route.request().frame().page()).size === 2) release();
+    await Promise.race([bothAsked, new Promise((resolve) => setTimeout(resolve, 1_500))]);
+    await route.continue().catch(() => {}); // React in development cancels its first request.
+  });
+
+  const tabs: [Page, Product][] = [
+    [page, first],
+    [await context.newPage(), second],
+  ];
+  await Promise.all(
+    tabs.map(async ([tab, { id }]) => {
+      await tab.goto(`/p/${id}`);
+      const added = tab.waitForResponse(/\/cart\/items$/);
+      await tab.getByRole("button", { name: "Add to cart", exact: true }).click();
+      expect((await added).status()).toBe(200);
+    }),
+  );
+  await page.goto("/cart");
+  const items = page.getByRole("main");
+  await expect(items.getByRole("spinbutton")).toHaveCount(2);
+  await expect(items.getByRole("link", { name: first.title })).toBeVisible();
+  await expect(items.getByRole("link", { name: second.title })).toBeVisible();
+  expect(sessions).toBe(1);
+});
+
 test("the cart shows changes at once and takes back those that fail", async ({ page }) => {
   await page.goto("/cart");
   await expect(page.getByText("Your cart is empty")).toBeVisible();
@@ -594,7 +633,7 @@ test("the whole checkout works with only the keyboard", async ({ page }) => {
     "ZIP code": "62701",
   };
   for (const [label, text] of Object.entries(details)) {
-    await tabTo(page, page.getByLabel(label));
+    await tabTo(page, page.getByLabel(label, { exact: true }));
     await page.keyboard.type(text);
   }
   await page.keyboard.press("Enter");
@@ -602,7 +641,7 @@ test("the whole checkout works with only the keyboard", async ({ page }) => {
   await expect(heading(page, "How do you want to pay?")).toBeFocused();
   const card = { "Card number": "4242424242424242", Expires: "1234", "Security code": "123" };
   for (const [label, text] of Object.entries(card)) {
-    await tabTo(page, page.getByLabel(label));
+    await tabTo(page, page.getByLabel(label, { exact: true }));
     await page.keyboard.type(text);
   }
   await page.keyboard.press("Enter");

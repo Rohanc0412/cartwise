@@ -8,10 +8,27 @@ import type { components } from "@/lib/api/commerce-api";
 export type Me = components["schemas"]["Me"];
 export type Shopper = components["schemas"]["Shopper"];
 
-/** Who the visitor is. The first request also starts the session of a new visitor. */
+const TURN_TIMEOUT_MS = 10_000;
+
+/**
+ * Tabs ask one after the other. Two tabs that a new visitor opens at once would both ask without a
+ * cookie and start two sessions, and what the first one put into its cart would be lost.
+ */
+async function askWhoIsThere(signal: AbortSignal) {
+  const ask = () => sessionApi.GET("/auth/me", { signal });
+  // Browsers have locks only on https and localhost.
+  if (!navigator.locks) return ask();
+  const waiting = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)]);
+  return navigator.locks.request("cartwise-session", { signal: waiting }, ask);
+}
+
+/**
+ * Who the visitor is. The first request also starts the session of a new visitor, so every other
+ * request that needs a session waits for this one.
+ */
 export const meQuery = queryOptions({
   queryKey: ["me"],
-  queryFn: ({ signal }) => unwrap(sessionApi.GET("/auth/me", { signal })),
+  queryFn: ({ signal }) => unwrap(askWhoIsThere(signal)),
   // Asks again when the shopper comes back to the tab: another tab may have signed in or out.
   staleTime: 0,
 });
